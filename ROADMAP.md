@@ -33,7 +33,8 @@ An LFO that moves the grain read position so playback flows across the waveform.
 Show the moving position in the waveform view in real time, so scan and LFO motion is visible.
 
 - Checked on `feat/live-grain-view` and `feat/position-scan`: the marker (and the jitter band) is driven only by the `position` parameter. With the scan or the LFO (N1) the effective read position moves in the engine but the marker stays put. The live grain dots (N3) move with it, so motion is visible only indirectly.
-- Work: publish the engine's effective position (scan offset included) through the same snapshot mailbox and 30 Hz poll that N3 already uses, and draw it as a second, moving marker. No new timer is needed once N3 is merged.
+- Decision (user, 2026-12-08): with the position scan or the LFO active, the marker, the jitter area (band) and the grains must all follow the effective position, not the static `position` parameter.
+- Work: publish the engine's effective position (scan offset included) through the same snapshot mailbox and 30 Hz poll that N3 already uses, and drive the marker and the jitter band from it. No new timer is needed once N3 is merged.
 - This is the "live scan indicator" already listed as a follow-up of `position-scan`.
 
 ### N3. Live grain display (already implemented, not yet merged here)
