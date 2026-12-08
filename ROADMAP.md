@@ -30,14 +30,15 @@ An LFO that moves the grain read position so playback flows across the waveform.
 
 ### N2. Live position display
 
-Show the moving position in the waveform view in real time, so automation, scan and LFO motion is visible.
+Show the moving position in the waveform view in real time, so automation, scan and LFO motion is visible. The marker already follows the `position` parameter on change; this item is about continuous movement once position is driven by the scan or LFO (N1).
 
-### N3. Live grain display
+- Check first whether the live grain display (N3) already covers it: its snapshot mailbox and 30 Hz poll can also carry the effective position.
 
-Draw each active grain (position, length, age) on the waveform in real time.
+### N3. Live grain display (already implemented, not yet merged here)
 
-Notes shared by N2 and N3:
+Draw each active grain on the waveform in real time. This exists as the archived change `live-grain-display` (2026-11-21, archive folder on branch `feat/live-grain-view`): the engine publishes a fixed-size snapshot of its active grains once per block through a wait-free triple buffer, and the plugin polls it at 30 Hz while the waveform view is showing, drawing one dot per grain in a strip under the waveform.
 
-- The `waveform-position-ui` spec says "repaint on change only, no Timer". These items need that rule revised explicitly.
-- They need a real-time-safe, allocation-free, lock-free snapshot from the audio thread (fixed-size array of active grains, single writer) and a repaint trigger (light UI timer or async repaint).
-- Specify N2 and N3 together; N2 is the smaller first step.
+- Branches (stacked): `feat/live-grain-core`, `feat/live-grain-model`, `feat/live-grain-view`.
+- Status: verified with warnings; its manual checks (phase 10) are pending.
+- It is not part of the `waveform-position-ui` stack, so a build from `feat/waveform-plugin-plumbing` shows no grains by design.
+- It supersedes the "no Timer" rule of `waveform-position-ui` for the view; reconcile the two when the stacks are merged.
