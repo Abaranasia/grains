@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <grains/EngineParams.h>
 #include <grains/GranularEngine.h>
+#include <grains/Interpolator.h>
 #include <grains/SampleBuffer.h>
 
 #include "support/EngineHelpers.h"
@@ -12,6 +14,7 @@
 
 using grains::EngineParams;
 using grains::GranularEngine;
+using grains::InterpolationMode;
 using grains::SampleBuffer;
 using grains_test::allZero;
 using grains_test::noise;
@@ -24,9 +27,10 @@ constexpr double kSr = 48000.0;
 
 // Every random source (position, pitch, pan, timing) is active, so any hidden state or
 // block-size dependence shows up in the output.
-EngineParams busyParams()
+EngineParams busyParams(InterpolationMode mode)
 {
     EngineParams p;
+    p.interpolation = mode;
     p.density = 180.0f;
     p.grainSizeMs = 35.0f;
     p.position = 0.4f;
@@ -38,22 +42,24 @@ EngineParams busyParams()
     return p;
 }
 
-void setup(GranularEngine& e, const SampleBuffer& src, std::uint64_t seed)
+void setup(GranularEngine& e, const SampleBuffer& src, std::uint64_t seed, InterpolationMode mode)
 {
     e.prepare(kSr, seed);
     e.setSource(&src);
-    e.setParams(busyParams());
+    e.setParams(busyParams(mode));
 }
 
 } // namespace
 
 TEST_CASE("engine_determinism: same seed is bit-identical, different seed differs", "[engine_determinism]")
 {
+    const auto mode = GENERATE(InterpolationMode::Linear, InterpolationMode::Hermite);
+    INFO("mode=" << static_cast<int>(mode));
     const SampleBuffer src(noise(40000, 7), noise(40000, 8), kSr);
     GranularEngine a, b, c;
-    setup(a, src, 1234);
-    setup(b, src, 1234);
-    setup(c, src, 1235);
+    setup(a, src, 1234, mode);
+    setup(b, src, 1234, mode);
+    setup(c, src, 1235, mode);
     const Out oa = render(a, 96000, 512); // 2 s
     const Out ob = render(b, 96000, 512);
     const Out oc = render(c, 96000, 512);
@@ -65,16 +71,18 @@ TEST_CASE("engine_determinism: same seed is bit-identical, different seed differ
 
 TEST_CASE("engine_determinism: block split does not change the output", "[engine_determinism]")
 {
+    const auto mode = GENERATE(InterpolationMode::Linear, InterpolationMode::Hermite);
+    INFO("mode=" << static_cast<int>(mode));
     const SampleBuffer src(noise(40000, 7), {}, kSr);
     const int total = 48000; // 1 s
     GranularEngine ref;
-    setup(ref, src, 99);
+    setup(ref, src, 99, mode);
     const Out whole = render(ref, total); // one block
     REQUIRE_FALSE(allZero(whole));
     for (int block : {512, 37, 1}) {
         INFO("block=" << block);
         GranularEngine e;
-        setup(e, src, 99);
+        setup(e, src, 99, mode);
         const Out o = render(e, total, block);
         CHECK(o.L == whole.L);
         CHECK(o.R == whole.R);
@@ -83,20 +91,22 @@ TEST_CASE("engine_determinism: block split does not change the output", "[engine
 
 TEST_CASE("engine_determinism: interleaved instances equal their solo runs", "[engine_determinism]")
 {
+    const auto mode = GENERATE(InterpolationMode::Linear, InterpolationMode::Hermite);
+    INFO("mode=" << static_cast<int>(mode));
     const SampleBuffer srcA(noise(30000, 1), {}, kSr);
     const SampleBuffer srcB(noise(50000, 2), noise(50000, 3), kSr);
     const int total = 24000;
     const int block = 200;
 
     GranularEngine soloA, soloB;
-    setup(soloA, srcA, 11);
-    setup(soloB, srcB, 22);
+    setup(soloA, srcA, 11, mode);
+    setup(soloB, srcB, 22, mode);
     const Out refA = render(soloA, total, block);
     const Out refB = render(soloB, total, block);
 
     GranularEngine a, b;
-    setup(a, srcA, 11);
-    setup(b, srcB, 22);
+    setup(a, srcA, 11, mode);
+    setup(b, srcB, 22, mode);
     Out ia{std::vector<float>(static_cast<std::size_t>(total)), std::vector<float>(static_cast<std::size_t>(total))};
     Out ib = ia;
     for (int done = 0; done < total; done += block) {

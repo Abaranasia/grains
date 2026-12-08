@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <grains/EngineParams.h>
 #include <grains/GranularEngine.h>
+#include <grains/Interpolator.h>
 #include <grains/SampleBuffer.h>
 
 #include "support/EngineHelpers.h"
@@ -14,6 +16,7 @@
 
 using grains::EngineParams;
 using grains::GranularEngine;
+using grains::InterpolationMode;
 using grains::SampleBuffer;
 using grains_test::allFinite;
 using grains_test::allZero;
@@ -43,6 +46,8 @@ bool noSubnormals(const Out& o)
 // reacquire at a saturated pool only start after about 1 s.
 TEST_CASE("engine_extremes: parameter grid stays finite and within the ceiling", "[engine_extremes]")
 {
+    const auto mode = GENERATE(InterpolationMode::Linear, InterpolationMode::Hermite);
+    INFO("mode=" << static_cast<int>(mode));
     // Mostly DC (0.9) plus a little noise: coherent grains make the output ceiling matter in the grid.
     auto coherent = [](std::uint32_t seed) {
         std::vector<float> v = noise(20000, seed);
@@ -66,6 +71,7 @@ TEST_CASE("engine_extremes: parameter grid stays finite and within the ceiling",
                     e.prepare(48000.0, 17);
                     e.setSource(&src);
                     EngineParams p;
+                    p.interpolation = mode;
                     p.grainSizeMs = size;
                     p.pitchSemitones = pitch;
                     p.density = density;
@@ -92,12 +98,15 @@ TEST_CASE("engine_extremes: parameter grid stays finite and within the ceiling",
 // render exactly like +-24 st. 24 vs 23 is the control: a pitch that is not clamped does differ.
 TEST_CASE("engine_extremes: pitch beyond +-24 st renders bit-identical to +-24", "[engine_extremes]")
 {
+    const auto mode = GENERATE(InterpolationMode::Linear, InterpolationMode::Hermite);
+    INFO("mode=" << static_cast<int>(mode));
     const SampleBuffer src(noise(30000, 21), {}, 48000.0);
     auto run = [&](float pitch) {
         GranularEngine e;
         e.prepare(48000.0, 5);
         e.setSource(&src);
         EngineParams p;
+        p.interpolation = mode;
         p.density = 100.0f;
         p.grainSizeMs = 40.0f;
         p.positionJitter = 0.5f;
@@ -129,6 +138,8 @@ TEST_CASE("engine_extremes: pitch beyond +-24 st renders bit-identical to +-24",
 // signs; the exact bound must be hit by at least one seed.
 TEST_CASE("engine_extremes: pitch plus jitter is clamped to +-24 st when a grain spawns", "[engine_extremes]")
 {
+    const auto mode = GENERATE(InterpolationMode::Linear, InterpolationMode::Hermite);
+    INFO("mode=" << static_cast<int>(mode));
     const SampleBuffer src(std::vector<float>(8001, 1.0f), {}, 48000.0);
     struct Case {
         float semitones;
@@ -144,6 +155,7 @@ TEST_CASE("engine_extremes: pitch plus jitter is clamped to +-24 st when a grain
             e.prepare(48000.0, seed);
             e.setSource(&src);
             EngineParams p;
+            p.interpolation = mode;
             p.density = 0.1f; // one grain at sample 0
             p.grainSizeMs = 1000.0f;
             p.position = 0.0f;
@@ -171,6 +183,8 @@ TEST_CASE("engine_extremes: pitch plus jitter is clamped to +-24 st when a grain
 // releases and reacquires. This is the scenario float-cast-overflow targets under clang UBSan.
 TEST_CASE("engine_extremes: 1 s of raw worst-case values stays finite and bounded", "[engine_extremes]")
 {
+    const auto mode = GENERATE(InterpolationMode::Linear, InterpolationMode::Hermite);
+    INFO("mode=" << static_cast<int>(mode));
     auto coherent = [](std::uint32_t seed) {
         std::vector<float> v = noise(20000, seed);
         for (float& x : v) x = 0.9f + 0.1f * x;
@@ -185,6 +199,7 @@ TEST_CASE("engine_extremes: 1 s of raw worst-case values stays finite and bounde
             e.prepare(48000.0, 17);
             e.setSource(&src);
             EngineParams p;
+            p.interpolation = mode;
             p.grainSizeMs = 1.0e9f;
             p.density = 1.0e9f;
             p.pitchSemitones = pitch;
@@ -207,6 +222,8 @@ TEST_CASE("engine_extremes: 1 s of raw worst-case values stays finite and bounde
 
 TEST_CASE("engine_extremes: sample rates 22.05 kHz to 192 kHz stay finite and bounded", "[engine_extremes]")
 {
+    const auto mode = GENERATE(InterpolationMode::Linear, InterpolationMode::Hermite);
+    INFO("mode=" << static_cast<int>(mode));
     const SampleBuffer src(noise(30000, 9), {}, 44100.0);
     for (double sr : {22050.0, 44100.0, 48000.0, 96000.0, 192000.0}) {
         INFO("sr=" << sr);
@@ -214,6 +231,7 @@ TEST_CASE("engine_extremes: sample rates 22.05 kHz to 192 kHz stay finite and bo
         e.prepare(sr, 3);
         e.setSource(&src);
         EngineParams p;
+        p.interpolation = mode;
         p.density = 400.0f;
         p.grainSizeMs = 60.0f;
         p.positionJitter = 1.0f;
@@ -229,6 +247,8 @@ TEST_CASE("engine_extremes: sample rates 22.05 kHz to 192 kHz stay finite and bo
 
 TEST_CASE("engine_extremes: sub-threshold and subnormal sources never yield denormal output", "[engine_extremes]")
 {
+    const auto mode = GENERATE(InterpolationMode::Linear, InterpolationMode::Hermite);
+    INFO("mode=" << static_cast<int>(mode));
     // 1e-25 is a normal float below the flush threshold (1e-20), 1e-40 is subnormal, and the decaying
     // ramp passes through all of those ranges inside one grain.
     std::vector<float> decay(20000);
@@ -248,6 +268,7 @@ TEST_CASE("engine_extremes: sub-threshold and subnormal sources never yield deno
         e.prepare(48000.0, 4);
         e.setSource(&src);
         EngineParams p;
+        p.interpolation = mode;
         p.density = 300.0f;
         p.grainSizeMs = 100.0f;
         p.position = 0.0f;
@@ -263,12 +284,15 @@ TEST_CASE("engine_extremes: sub-threshold and subnormal sources never yield deno
 // by 32, an exact power of two. The gain-2 output must then equal softLimit(pre-limit peak).
 TEST_CASE("engine_extremes: worst-case coherent DC saturates softly below the ceiling", "[engine_extremes]")
 {
+    const auto mode = GENERATE(InterpolationMode::Linear, InterpolationMode::Hermite);
+    INFO("mode=" << static_cast<int>(mode));
     const SampleBuffer dc(std::vector<float>(200000, 1.0f), {}, 48000.0);
     auto run = [&](float gain) {
         GranularEngine e;
         e.prepare(48000.0, 1);
         e.setSource(&dc);
         EngineParams p;
+        p.interpolation = mode;
         p.density = 200.0f; // density * size = 200 > 128 pool slots: the pool saturates
         p.grainSizeMs = 1000.0f;
         p.position = 0.0f;

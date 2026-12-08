@@ -4,6 +4,7 @@
 #include <grains/EngineParams.h>
 #include <grains/GrainPool.h>
 #include <grains/GranularEngine.h>
+#include <grains/Interpolator.h>
 #include <grains/SampleBuffer.h>
 #include <grains/SourceExchange.h>
 
@@ -19,6 +20,7 @@
 
 using grains::EngineParams;
 using grains::GranularEngine;
+using grains::InterpolationMode;
 using grains::SampleBuffer;
 using grains_test::AllocationScope;
 
@@ -133,37 +135,47 @@ TEST_CASE("realtime: the allocation counter counts non-null frees inside its sco
 TEST_CASE("realtime: process() performs zero allocations with normal settings", "[realtime]")
 {
     const SampleBuffer src(grains_test::noise(96000, 5), grains_test::noise(96000, 6), kSr);
-    GranularEngine e;
-    e.prepare(kSr, 1);
-    e.setSource(&src);
-    EngineParams p;
-    p.density = 40.0f;
-    p.grainSizeMs = 80.0f;
-    p.positionJitter = 0.2f;
-    p.pitchJitterSemitones = 3.0f;
-    p.timingJitter = 0.3f;
-    p.panSpread = 0.8f;
-    e.setParams(p);
-    CHECK(allocationsWhileProcessing(e, 512, 400).allocs == 0);
+    for (const InterpolationMode mode : {InterpolationMode::Linear, InterpolationMode::Hermite}) {
+        INFO("mode=" << static_cast<int>(mode));
+        GranularEngine e;
+        e.prepare(kSr, 1);
+        e.setSource(&src);
+        EngineParams p;
+        p.density = 40.0f;
+        p.grainSizeMs = 80.0f;
+        p.positionJitter = 0.2f;
+        p.pitchJitterSemitones = 3.0f;
+        p.timingJitter = 0.3f;
+        p.panSpread = 0.8f;
+        p.interpolation = mode;
+        e.setParams(p);
+        const RunStats stats = allocationsWhileProcessing(e, 512, 400);
+        CHECK(stats.allocs == 0);
+        CHECK(stats.peak > kSoundThreshold); // the measured blocks really rendered grains
+    }
 }
 
 TEST_CASE("realtime: process() performs zero allocations with a full pool", "[realtime][pool_full]")
 {
     const SampleBuffer src(grains_test::noise(200000, 7), grains_test::noise(200000, 8), kSr);
-    GranularEngine e;
-    e.prepare(kSr, 2);
-    e.setSource(&src);
-    EngineParams p;
-    p.density = 1000.0f;
-    p.grainSizeMs = 1000.0f;
-    p.position = 0.1f;
-    e.setParams(p);
-    // Warm up outside the scope until the pool is saturated; the measured blocks then keep skipping spawns.
-    std::vector<float> l(512), r(512);
-    for (int i = 0; i < 40; ++i) e.process(l.data(), r.data(), 512);
-    REQUIRE(e.activeGrainCount() == grains::GrainPool::kCapacity);
-    CHECK(allocationsWhileProcessing(e, 512, 200).allocs == 0);
-    CHECK(e.activeGrainCount() == grains::GrainPool::kCapacity);
+    for (const InterpolationMode mode : {InterpolationMode::Linear, InterpolationMode::Hermite}) {
+        INFO("mode=" << static_cast<int>(mode));
+        GranularEngine e;
+        e.prepare(kSr, 2);
+        e.setSource(&src);
+        EngineParams p;
+        p.density = 1000.0f;
+        p.grainSizeMs = 1000.0f;
+        p.position = 0.1f;
+        p.interpolation = mode;
+        e.setParams(p);
+        // Warm up outside the scope until the pool is saturated; the measured blocks then keep skipping spawns.
+        std::vector<float> l(512), r(512);
+        for (int i = 0; i < 40; ++i) e.process(l.data(), r.data(), 512);
+        REQUIRE(e.activeGrainCount() == grains::GrainPool::kCapacity);
+        CHECK(allocationsWhileProcessing(e, 512, 200).allocs == 0);
+        CHECK(e.activeGrainCount() == grains::GrainPool::kCapacity);
+    }
 }
 
 // R-GR-10: the limiter is stateless and allocation-free while it is actually engaged. A coherent DC
