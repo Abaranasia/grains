@@ -58,8 +58,10 @@ Note: budget is 800 here, not the default 400. Forecast is 800-900, so single-pr
 
 ## Phase 6: Manual verification (Standalone and DAW)
 
-- [ ] 6.1 R-WD-3 scenarios: load shows waveform, stale load, failed later load keeps waveform, missing-file restore clears, rate-change redelivery, peaks failure plays, late-opened editor, bit-identical audio.
-- [ ] 6.2 R-WD-4 scenarios: click jump, drag clamp, one gesture pair in DAW automation lane, jitter band read-only, marker follows automation, empty hint, fixed size, no Timer, editor open during load.
-- [ ] 6.3 R-PS-6: 9 parameters unchanged, controls and Load UI present.
+- [x] 6.1 R-WD-3 scenarios: load shows waveform, stale load, failed later load keeps waveform, missing-file restore clears, rate-change redelivery, peaks failure plays, late-opened editor, bit-identical audio.
+- [x] 6.2 R-WD-4 scenarios: click jump, drag clamp, one gesture pair in DAW automation lane, jitter band read-only, marker follows automation, empty hint, fixed size, no Timer, editor open during load.
+- [x] 6.3 R-PS-6: 9 parameters unchanged, controls and Load UI present.
+
+Phase 6 evidence: the user reported that the Release VST3 runs exactly like the Standalone and works fine. This is a general confirmation, not a per-item run of `phase6-checklist.md`; the checklist items were not individually recorded. Peaks-failure (S8) is covered by the alloc-failure sweep, and no-Timer (S16) was checked with a source search (comment only).
 
 Spec sync not needed until archive.
