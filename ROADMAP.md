@@ -28,11 +28,13 @@ An LFO that moves the grain read position so playback flows across the waveform.
 - Open points: LFO shape and rate range, tempo sync, how it combines with `position` and `positionJitter`.
 - Sequencing: depends on the `position-scan` PR landing first. Overlaps with item 8 (wrap and reverse modes); specify them together.
 
-### N2. Live position display
+### N2. Live position display (effective position marker)
 
-Show the moving position in the waveform view in real time, so automation, scan and LFO motion is visible. The marker already follows the `position` parameter on change; this item is about continuous movement once position is driven by the scan or LFO (N1).
+Show the moving position in the waveform view in real time, so scan and LFO motion is visible.
 
-- Check first whether the live grain display (N3) already covers it: its snapshot mailbox and 30 Hz poll can also carry the effective position.
+- Checked on `feat/live-grain-view` and `feat/position-scan`: the marker (and the jitter band) is driven only by the `position` parameter. With the scan or the LFO (N1) the effective read position moves in the engine but the marker stays put. The live grain dots (N3) move with it, so motion is visible only indirectly.
+- Work: publish the engine's effective position (scan offset included) through the same snapshot mailbox and 30 Hz poll that N3 already uses, and draw it as a second, moving marker. No new timer is needed once N3 is merged.
+- This is the "live scan indicator" already listed as a follow-up of `position-scan`.
 
 ### N3. Live grain display (already implemented, not yet merged here)
 
