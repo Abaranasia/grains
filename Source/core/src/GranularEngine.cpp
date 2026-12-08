@@ -75,11 +75,20 @@ void GranularEngine::renderSegment(float* left, float* right, int offset, int co
     const float* srcL = src.channel(0);
     const float* srcR = src.numChannels() > 1 ? src.channel(1) : srcL;
     const int frames = src.numFrames();
-    pool_.forEachActive([&](Grain& g) {
-        if (count > 0)
-            renderGrain<LinearInterpolator>(g, srcL, srcR, frames, window_, left + offset, right + offset, count);
-        if (g.age >= g.length) pool_.release(g);
-    });
+    const auto renderAll = [&](auto policy) {
+        using Interp = decltype(policy);
+        pool_.forEachActive([&](Grain& g) {
+            if (count > 0)
+                renderGrain<Interp>(g, srcL, srcR, frames, window_, left + offset, right + offset, count);
+            if (g.age >= g.length) pool_.release(g);
+        });
+    };
+    // One dispatch per segment: the policy is a template argument, never a per-sample branch.
+    switch (params_.interpolation) {
+    case InterpolationMode::Hermite: renderAll(HermiteInterpolator{}); return;
+    case InterpolationMode::Linear: break;
+    }
+    renderAll(LinearInterpolator{}); // Linear and any unsanitised value
 }
 
 void GranularEngine::spawn() noexcept

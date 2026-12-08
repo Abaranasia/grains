@@ -3,6 +3,7 @@
 
 #include <grains/EngineParams.h>
 #include <grains/GranularEngine.h>
+#include <grains/Interpolator.h>
 #include <grains/SampleBuffer.h>
 
 #include "support/EngineHelpers.h"
@@ -14,6 +15,7 @@
 
 using grains::EngineParams;
 using grains::GranularEngine;
+using grains::InterpolationMode;
 using grains::SampleBuffer;
 using grains_test::allFinite;
 using grains_test::allZero;
@@ -115,28 +117,31 @@ TEST_CASE("engine_bounds: tiny sources are silent or sound exactly where the fal
         {3, 0.0f, true},                        // start = 0
         {3, 24.0f, false},                      // rate 4: start = 2 - 8 < 0
     };
-    for (const Case& c : cases) {
-        INFO("frames=" << c.frames << " semitones=" << c.semitones);
-        const SampleBuffer src(std::vector<float>(static_cast<std::size_t>(c.frames), 0.8f), {}, 48000.0);
-        GranularEngine e;
-        e.prepare(48000.0, 5);
-        e.setSource(&src);
-        EngineParams p;
-        p.density = 1000.0f;
-        p.grainSizeMs = 1.0f;
-        p.pitchSemitones = c.semitones;
-        p.position = 1.0f;
-        e.setParams(p);
-        const Out o = render(e, 4800, 128);
-        REQUIRE(allFinite(o));
-        CHECK(grains_test::peak(o) < GranularEngine::kOutputCeiling);
-        if (c.sounds) {
-            // 0.8 * w(0.5) * cos(pi/4); grains are 2 samples long so they never overlap at 48 samples spacing.
-            CHECK(std::abs(static_cast<double>(grains_test::peak(o)) - 0.8 * std::cos(kPi / 4.0)) <= 1e-4);
-        } else {
-            CHECK(allZero(o));
+    // The constant source makes every assertion policy-agnostic: Hermite of a constant is the constant.
+    for (const InterpolationMode mode : {InterpolationMode::Linear, InterpolationMode::Hermite})
+        for (const Case& c : cases) {
+            INFO("mode=" << static_cast<int>(mode) << " frames=" << c.frames << " semitones=" << c.semitones);
+            const SampleBuffer src(std::vector<float>(static_cast<std::size_t>(c.frames), 0.8f), {}, 48000.0);
+            GranularEngine e;
+            e.prepare(48000.0, 5);
+            e.setSource(&src);
+            EngineParams p;
+            p.density = 1000.0f;
+            p.grainSizeMs = 1.0f;
+            p.pitchSemitones = c.semitones;
+            p.position = 1.0f;
+            p.interpolation = mode;
+            e.setParams(p);
+            const Out o = render(e, 4800, 128);
+            REQUIRE(allFinite(o));
+            CHECK(grains_test::peak(o) < GranularEngine::kOutputCeiling);
+            if (c.sounds) {
+                // 0.8 * w(0.5) * cos(pi/4); grains are 2 samples long so they never overlap at 48 samples spacing.
+                CHECK(std::abs(static_cast<double>(grains_test::peak(o)) - 0.8 * std::cos(kPi / 4.0)) <= 1e-4);
+            } else {
+                CHECK(allZero(o));
+            }
         }
-    }
 }
 
 // R-GR-7 grain length: round(size * sampleRate) with literal expectations (10 ms). 22.05 kHz is a
@@ -250,26 +255,32 @@ TEST_CASE("engine_bounds: pan spread 0 centres a mono source, spread 1 does not"
 TEST_CASE("engine_bounds: output ceiling and denormal flush", "[engine_bounds]")
 {
     // Loud source at maximum gain/density/size saturates softly: strictly inside the ceiling.
-    const SampleBuffer loud(std::vector<float>(8000, 1.0f), {}, 48000.0);
-    GranularEngine e;
-    e.prepare(48000.0, 2);
-    e.setSource(&loud);
-    EngineParams p;
-    p.density = 1000.0f;
-    p.grainSizeMs = 1000.0f;
-    p.gain = 2.0f;
-    e.setParams(p);
-    const Out o = render(e, 48000, 480);
-    REQUIRE(allFinite(o));
-    for (float v : o.L) REQUIRE(std::abs(v) < GranularEngine::kOutputCeiling);
-    // About 128 in-phase grains sum to roughly 5.5 before the limiter, which maps to about 0.99.
-    CHECK(grains_test::peak(o) > 0.95f);
+    for (const InterpolationMode mode : {InterpolationMode::Linear, InterpolationMode::Hermite}) {
+        INFO("mode=" << static_cast<int>(mode));
+        const SampleBuffer loud(std::vector<float>(8000, 1.0f), {}, 48000.0);
+        GranularEngine e;
+        e.prepare(48000.0, 2);
+        e.setSource(&loud);
+        EngineParams p;
+        p.density = 1000.0f;
+        p.grainSizeMs = 1000.0f;
+        p.gain = 2.0f;
+        p.interpolation = mode;
+        e.setParams(p);
+        const Out o = render(e, 48000, 480);
+        REQUIRE(allFinite(o));
+        for (float v : o.L) REQUIRE(std::abs(v) < GranularEngine::kOutputCeiling);
+        // About 128 in-phase grains sum to roughly 5.5 before the limiter, which maps to about 0.99.
+        CHECK(grains_test::peak(o) > 0.95f);
 
-    // A source far below the flush threshold produces exact zeros, never denormals.
-    const SampleBuffer tiny(std::vector<float>(4000, 1e-30f), {}, 48000.0);
-    GranularEngine e2;
-    e2.prepare(48000.0, 2);
-    e2.setSource(&tiny);
-    e2.setParams(EngineParams{});
-    CHECK(allZero(render(e2, 24000, 480)));
+        // A source far below the flush threshold produces exact zeros, never denormals.
+        const SampleBuffer tiny(std::vector<float>(4000, 1e-30f), {}, 48000.0);
+        GranularEngine e2;
+        e2.prepare(48000.0, 2);
+        e2.setSource(&tiny);
+        EngineParams p2;
+        p2.interpolation = mode;
+        e2.setParams(p2);
+        CHECK(allZero(render(e2, 24000, 480)));
+    }
 }

@@ -34,8 +34,10 @@ add_executable(grains_tests
   test_pool.cpp
   test_scheduler.cpp
   test_interpolator.cpp
+  test_interpolator_hermite.cpp
   test_grain_render.cpp
   test_params.cpp
+  test_engine_interpolation.cpp
   test_engine_bounds.cpp
   test_engine_determinism.cpp
   test_engine_extremes.cpp

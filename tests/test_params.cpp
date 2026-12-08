@@ -2,10 +2,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <grains/EngineParams.h>
+#include <grains/Interpolator.h>
 
 #include <limits>
 
 using grains::EngineParams;
+using grains::InterpolationMode;
 
 namespace {
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
@@ -125,4 +127,29 @@ TEST_CASE("params: pitch 100 clamps to the same value as 24", "[params]")
     a.pitchSemitones = 100.0f;
     b.pitchSemitones = 24.0f;
     CHECK(a.clamped().pitchSemitones == b.clamped().pitchSemitones);
+}
+
+TEST_CASE("EngineParams interpolation defaults to Linear", "[params]")
+{
+    const EngineParams p;
+    CHECK(p.interpolation == InterpolationMode::Linear);
+    CHECK(p.clamped().interpolation == InterpolationMode::Linear);
+}
+
+TEST_CASE("EngineParams clamped keeps valid interpolation modes", "[params]")
+{
+    EngineParams p;
+    p.interpolation = InterpolationMode::Hermite;
+    CHECK(p.clamped().interpolation == InterpolationMode::Hermite);
+    p.interpolation = InterpolationMode::Linear;
+    CHECK(p.clamped().interpolation == InterpolationMode::Linear);
+}
+
+TEST_CASE("EngineParams clamped sanitizes an invalid interpolation value to Linear", "[params]")
+{
+    EngineParams p;
+    p.interpolation = static_cast<InterpolationMode>(7);
+    CHECK(p.clamped().interpolation == InterpolationMode::Linear);
+    p.interpolation = static_cast<InterpolationMode>(-1);
+    CHECK(p.clamped().interpolation == InterpolationMode::Linear);
 }

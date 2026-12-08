@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <grains/Interpolator.h>
 #include <grains/ParamLimits.h>
 
 namespace grains {
@@ -16,6 +17,7 @@ struct EngineParams {
     float timingJitter = 0.0f;                   // 0-1
     float panSpread = 0.0f;                      // 0-1, 0 = centre
     float gain = limits::kGainDefault;           // 0-2
+    InterpolationMode interpolation = InterpolationMode::Linear; // engine-internal, not a ParamSpec entry
 
     // Every field clamped to its documented range; NaN becomes the field default.
     EngineParams clamped() const noexcept
@@ -31,6 +33,7 @@ struct EngineParams {
         c.timingJitter = limits::sanitizeUnit(timingJitter, d.timingJitter);
         c.panSpread = limits::sanitizeUnit(panSpread, d.panSpread);
         c.gain = limits::sanitizeGain(gain);
+        c.interpolation = interpolation == InterpolationMode::Hermite ? InterpolationMode::Hermite : d.interpolation;
         return c;
     }
 };
