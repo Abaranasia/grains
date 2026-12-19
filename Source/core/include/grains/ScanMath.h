@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdint>
 
+#include <grains/ParamLimits.h>
+
 namespace grains {
 
 // What the scan read point does at the ends of the source (R-GR-12).
@@ -51,6 +53,25 @@ inline double fold(double x, ScanEdge mode) noexcept
 inline ScanEdge sanitizeEdge(int raw) noexcept
 {
     return raw == static_cast<int>(ScanEdge::PingPong) ? ScanEdge::PingPong : ScanEdge::Wrap;
+}
+
+// R-GR-12: the jitter wraps across the source ends only in Wrap, and only while the scan offset is not
+// exactly 0 (the same test that gates the anchor fold). Everywhere else it clamps, as before.
+inline bool jitterWraps(ScanEdge edge, bool scanActive) noexcept
+{
+    return edge == ScanEdge::Wrap && scanActive;
+}
+
+// Normalised start of a spawned grain, in [0, 1]. x = anchor + jitter * draw is the same float
+// expression as before wrap-jitter. Inactive (or non-finite x) gives sanitizeUnit(x, 0.5f) bit for bit;
+// active keeps a sum already in [0, 1] and wraps any other by its fractional part. The narrowing of a
+// tiny negative sum can round up to exactly 1.0f, which is a valid start (R-GR-3 shortens the grain).
+inline float jitteredStart(float anchor, float jitter, float draw, ScanEdge edge, bool scanActive) noexcept
+{
+    const float x = anchor + jitter * draw;
+    if (!jitterWraps(edge, scanActive) || !std::isfinite(x)) return limits::sanitizeUnit(x, 0.5f);
+    if (x >= 0.0f && x <= 1.0f) return x;
+    return static_cast<float>(wrap01(static_cast<double>(x)));
 }
 
 } // namespace scan

@@ -170,10 +170,10 @@ TEST_CASE("triple buffer: two-thread stress never tears and sequence only increa
     CHECK(observed <= kFrames);
 }
 
-// R-WD-6 "Tear-free under two-thread stress" with the real payload: every field of a v2 snapshot,
-// including scanOffset and edgeMode, is derived from one sequence number, so a frame that mixes two
+// R-WD-6 "Tear-free under two-thread stress" with the real payload: every field of a v3 snapshot,
+// including scanOffset, edgeMode and scanActive, is derived from one sequence number, so a frame that mixes two
 // publishes shows two different numbers.
-TEST_CASE("triple buffer: a GrainSnapshot v2 frame never tears, offset and mode included", "[triple_buffer][stress][grain_snapshot]")
+TEST_CASE("triple buffer: a GrainSnapshot v3 frame never tears, offset, mode and active flag included", "[triple_buffer][stress][grain_snapshot]")
 {
     using grains::GrainSnapshot;
     using grains::ScanEdge;
@@ -184,12 +184,14 @@ TEST_CASE("triple buffer: a GrainSnapshot v2 frame never tears, offset and mode 
         f.marks.back().level = static_cast<float>(seq);
         f.scanOffset = static_cast<float>(seq);
         f.edgeMode = (seq & 1u) != 0 ? ScanEdge::PingPong : ScanEdge::Wrap;
+        f.scanActive = static_cast<std::uint8_t>((seq >> 1) & 1u);
     };
     const auto consistent = [](const GrainSnapshot& f) {
         const auto seq = static_cast<std::uint64_t>(f.scanOffset);
         return f.marks.front().position == f.scanOffset && f.marks.back().level == f.scanOffset
                && f.count == static_cast<std::int32_t>(seq % 100)
-               && f.edgeMode == ((seq & 1u) != 0 ? ScanEdge::PingPong : ScanEdge::Wrap);
+               && f.edgeMode == ((seq & 1u) != 0 ? ScanEdge::PingPong : ScanEdge::Wrap)
+               && f.scanActive == static_cast<std::uint8_t>((seq >> 1) & 1u);
     };
     TripleBuffer<GrainSnapshot> buf;
     std::atomic<bool> done{false};

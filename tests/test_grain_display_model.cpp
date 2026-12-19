@@ -3,6 +3,8 @@
 
 #include <grains/GrainDisplayModel.h>
 #include <grains/GrainSnapshot.h>
+#include <grains/ScanMath.h>
+#include <grains/WaveformGeometry.h>
 
 #include <cstddef>
 
@@ -254,4 +256,117 @@ TEST_CASE("display model: reset zeroes the offset without a repaint request", "[
     CHECK(m.shown().edgeMode == grains::ScanEdge::Wrap);
     CHECK_FALSE(m.scanChanged());
     CHECK_FALSE(m.tick(nullptr)); // nothing left to clear
+}
+
+// ---------------------------------------------------------------------------------------------
+// R-WD-7 (v3): scanActive is displayed, compared and cleared like scanOffset and edgeMode.
+
+namespace {
+
+GrainSnapshot active(int marks, float offset, grains::ScanEdge edge, int flag)
+{
+    GrainSnapshot s = scanned(marks, offset, edge);
+    s.scanActive = static_cast<std::uint8_t>(flag);
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("display model: a scanActive-only change reports a change and scanChanged", "[grain_display_model][scanactive]")
+{
+    GrainDisplayModel m;
+    const GrainSnapshot off = active(2, 0.0f, grains::ScanEdge::Wrap, 0);
+    m.tick(&off);
+    const GrainSnapshot on = active(2, 0.0f, grains::ScanEdge::Wrap, 1); // same marks, same float offset
+    CHECK(m.tick(&on));
+    CHECK(m.scanChanged());
+    CHECK(m.shown().scanActive == 1);
+    // And with no marks at all: the flag alone repaints.
+    GrainDisplayModel e;
+    const GrainSnapshot e0 = active(0, 0.0f, grains::ScanEdge::Wrap, 0);
+    const GrainSnapshot e1 = active(0, 0.0f, grains::ScanEdge::Wrap, 1);
+    CHECK_FALSE(e.tick(&e0));
+    CHECK(e.tick(&e1));
+    CHECK(e.scanChanged());
+}
+
+TEST_CASE("display model: an unchanged scanActive reports no repaint", "[grain_display_model][scanactive]")
+{
+    GrainDisplayModel m;
+    const GrainSnapshot a = active(0, 0.0f, grains::ScanEdge::Wrap, 1);
+    REQUIRE(m.tick(&a)); // 0 -> 1
+    CHECK_FALSE(m.tick(&a));
+    CHECK_FALSE(m.scanChanged());
+    const GrainSnapshot back = active(0, 0.0f, grains::ScanEdge::Wrap, 0);
+    CHECK(m.tick(&back)); // 1 -> 0 is a change as well
+    CHECK(m.scanChanged());
+}
+
+TEST_CASE("display model: stale clears scanActive and reports once", "[grain_display_model][scanactive]")
+{
+    // With a non-zero offset, and with the flag alone (offset exactly 0 in float).
+    for (const float offset : {0.4f, 0.0f}) {
+        INFO("offset=" << offset);
+        GrainDisplayModel m;
+        const GrainSnapshot a = active(0, offset, grains::ScanEdge::Wrap, 1);
+        m.tick(&a);
+        int reports = 0;
+        bool scanFlagOnReport = false;
+        for (int i = 0; i < GrainDisplayModel::kStaleTicks + 6; ++i)
+            if (m.tick(nullptr)) {
+                ++reports;
+                scanFlagOnReport = m.scanChanged();
+            }
+        CHECK(reports == 1);
+        CHECK(scanFlagOnReport);
+        CHECK(m.shown().scanActive == 0);
+        CHECK(m.shown().scanOffset == 0.0f);
+        CHECK(m.shown().edgeMode == grains::ScanEdge::Wrap);
+    }
+}
+
+TEST_CASE("display model: reset clears scanActive", "[grain_display_model][scanactive]")
+{
+    GrainDisplayModel m;
+    const GrainSnapshot a = active(2, 0.5f, grains::ScanEdge::PingPong, 1);
+    m.tick(&a);
+    REQUIRE(m.shown().scanActive == 1);
+    m.reset();
+    CHECK(m.shown().scanActive == 0);
+    CHECK(m.shown().scanOffset == 0.0f);
+    CHECK(m.shown().edgeMode == grains::ScanEdge::Wrap);
+    CHECK_FALSE(m.scanChanged());
+}
+
+TEST_CASE("display model: the view falls back to the clamped band when inactive", "[grain_display_model][scanactive]")
+{
+    // Today's clamped band for effective 0.9, jitter 0.2 is [0.7, 1.0].
+    auto bandFor = [](const GrainDisplayModel& m) {
+        const GrainSnapshot& sh = m.shown();
+        return grains::jitterBandSegments(0.9f, 0.2f, grains::scan::jitterWraps(sh.edgeMode, sh.scanActive != 0));
+    };
+    GrainDisplayModel live;
+    const GrainSnapshot a = active(0, 0.3f, grains::ScanEdge::Wrap, 1);
+    live.tick(&a);
+    CHECK(bandFor(live).count == 2); // control: the active Wrap band splits at 0.9 +- 0.2
+
+    GrainDisplayModel stale;
+    stale.tick(&a);
+    for (int i = 0; i < GrainDisplayModel::kStaleTicks; ++i) stale.tick(nullptr);
+    CHECK(bandFor(stale).count == 1);
+    GrainDisplayModel reset;
+    reset.tick(&a);
+    reset.reset();
+    CHECK(bandFor(reset).count == 1);
+    GrainDisplayModel inactiveWrap;
+    const GrainSnapshot w = active(0, 0.0f, grains::ScanEdge::Wrap, 0);
+    inactiveWrap.tick(&w);
+    CHECK(bandFor(inactiveWrap).count == 1);
+    GrainDisplayModel pingPong;
+    const GrainSnapshot pp = active(0, 0.3f, grains::ScanEdge::PingPong, 1);
+    pingPong.tick(&pp);
+    const auto seg = bandFor(pingPong);
+    REQUIRE(seg.count == 1);
+    CHECK(seg.segments[0].lo == grains::jitterBand(0.9f, 0.2f).lo); // exactly today's band
+    CHECK(seg.segments[0].hi == grains::jitterBand(0.9f, 0.2f).hi);
 }
