@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <grains/EngineParams.h>
 #include <grains/GrainSnapshot.h>
@@ -8,6 +9,7 @@
 #include <grains/Rng.h>
 #include <grains/ScanMath.h>
 #include <grains/SampleBuffer.h>
+#include <grains/WaveformGeometry.h>
 
 #include "support/EngineHelpers.h"
 
@@ -22,6 +24,7 @@ using grains::EngineParams;
 using grains::GrainSnapshot;
 using grains::GranularEngine;
 using grains::InitialTransport;
+using grains::ScanEdge;
 using grains::SampleBuffer;
 using grains_test::noise;
 using Catch::Approx;
@@ -115,6 +118,7 @@ public:
 
     GranularEngine& engine() { return e_; }
     int now() const { return now_; }
+    void resetClock() { now_ = 0; } // after a reset path that restarts the engine's sample counter and scheduler
 
     void advanceTo(int sample)
     {
@@ -149,6 +153,57 @@ private:
 
 // Tolerance of one source sample is 1e-5; the float head position adds only ~1e-7.
 constexpr double kTol = 1.0e-6;
+
+// Wrap-jitter oracle (R-GR-12), independent of ScanMath. The engine draws pos, pitch, pan, then the
+// scheduler draws once for the next interval, so the position draw of spawn k is the 4k-th rng value.
+std::vector<float> positionDraws(std::uint64_t seed, int spawns)
+{
+    grains::Rng rng(seed);
+    std::vector<float> draws;
+    for (int k = 0; k < spawns; ++k) {
+        draws.push_back(rng.bipolar());
+        rng.bipolar();
+        rng.bipolar();
+        rng.bipolar();
+    }
+    return draws;
+}
+
+struct Placement {
+    double start = 0.0;
+    bool jitterWrapped = false; // the sum left [0, 1] and was wrapped
+    bool jitterClamped = false; // the sum left [0, 1] and was clamped
+    bool below = false;         // the sum left [0, 1] through the bottom (otherwise the top)
+};
+
+// `sum` is position + offset (unfolded). `active` is "the offset is not exactly 0".
+Placement oraclePlacement(double sum, float jitter, float draw, ScanEdge edge, bool active)
+{
+    double folded = 0.0;
+    if (edge == ScanEdge::Wrap) {
+        folded = (sum >= 0.0 && sum <= 1.0) ? sum : sum - std::floor(sum);
+    } else {
+        const double u = sum - 2.0 * std::floor(sum / 2.0);
+        folded = u <= 1.0 ? u : 2.0 - u;
+    }
+    const float raw = static_cast<float>(folded) + jitter * draw;
+    const bool outside = raw < 0.0f || raw > 1.0f;
+    Placement pl;
+    pl.below = raw < 0.0f;
+    if (edge == ScanEdge::Wrap && active) {
+        pl.jitterWrapped = outside;
+        pl.start = outside ? static_cast<double>(raw) - std::floor(static_cast<double>(raw)) : static_cast<double>(raw);
+    } else {
+        pl.jitterClamped = outside;
+        pl.start = raw < 0.0f ? 0.0 : (raw > 1.0f ? 1.0 : static_cast<double>(raw));
+    }
+    // spawn() moves a start within 2 samples of the last frame back so that the grain fits.
+    pl.start = std::min(pl.start, (kLast - 2.0) / kLast);
+    return pl;
+}
+
+// 1e-6 of the source length, enforced: the epsilon(0) keeps Catch2 from OR-ing in a relative slack.
+constexpr double kWrapTol = 1.0e-6;
 
 } // namespace
 
@@ -284,10 +339,10 @@ TEST_CASE("scan: the read point wraps around both source ends", "[scan][wrap]")
     }
 }
 
-// R-GR-12 "Wrap precedes jitter clamp": start = clamp01(fold(anchor + offset) + jitter * draw). The
-// oracle replays the engine's rng: per spawn it draws pos, pitch, pan, then the scheduler draws one
-// value for the next interval, so the position draw of spawn k is the 4k-th value.
-TEST_CASE("scan: the wrap happens before the jitter clamp", "[scan][wrap]")
+// R-GR-12 "Wrap with active offset wraps jitter" (rewritten on purpose: this test used to expect the
+// clamp). The first spawn is at offset exactly 0 and still clamps; every later spawn has an active
+// scan and wraps the jitter. The oracle replays the engine's rng (see positionDraws).
+TEST_CASE("scan: jitter wraps across the seam in Wrap", "[scan][wrap][wrapjitter]")
 {
     constexpr float kAnchor = 0.95f;
     constexpr float kJitter = 0.5f;
@@ -296,30 +351,27 @@ TEST_CASE("scan: the wrap happens before the jitter clamp", "[scan][wrap]")
     EngineParams p = gridParams(kAnchor, 1.0f, kJitter);
     p.density = 20.0f;
     Rig rig(p, kSr, kSeed);
-    grains::Rng rng(kSeed);
-    int clampedAtSeam = 0;
-    int wrapped = 0;
+    const std::vector<float> draws = positionDraws(kSeed, 20);
+    int wrappedHigh = 0;
+    int wrappedLow = 0;
     for (int k = 0; k < 20; ++k) {
-        const float draw = rng.bipolar();
-        rng.bipolar();
-        rng.bipolar();
-        rng.bipolar();
-        const double sum = static_cast<double>(kAnchor) + static_cast<double>(k * kPeriod) / kSr;
-        const double folded = (sum >= 0.0 && sum <= 1.0) ? sum : sum - std::floor(sum);
-        const float raw = static_cast<float>(folded) + kJitter * draw;
-        double expected = raw < 0.0f ? 0.0 : (raw > 1.0f ? 1.0 : static_cast<double>(raw));
-        // spawn() moves a start within 2 samples of the last frame back so that the grain fits.
-        expected = std::min(expected, (kLast - 2.0) / kLast);
-        if (sum > 1.0) ++wrapped;
-        if (sum > 1.0 && raw < 0.0f) ++clampedAtSeam;
-        INFO("k=" << k << " sum=" << sum);
+        const double offset = static_cast<double>(1.0f) * static_cast<double>(k * kPeriod) / kSr;
+        const Placement pl = oraclePlacement(static_cast<double>(kAnchor) + offset, kJitter, draws[static_cast<std::size_t>(k)],
+                                             ScanEdge::Wrap, offset != 0.0);
+        if (k == 0) {
+            // Offset exactly 0: today's clamp, with a draw that really leaves [0, 1].
+            REQUIRE(pl.jitterClamped);
+            REQUIRE_FALSE(pl.jitterWrapped);
+        }
+        if (pl.jitterWrapped) (pl.below ? ++wrappedLow : ++wrappedHigh);
+        INFO("k=" << k << " offset=" << offset);
         const double got = rig.startAt(k * kPeriod);
         CHECK(got >= -kTol);
         CHECK(got <= 1.0 + kTol);
-        CHECK(got == Approx(expected).margin(kTol));
+        CHECK_THAT(got, Catch::Matchers::WithinAbs(pl.start, kWrapTol));
     }
-    CHECK(wrapped > 5);       // the run really crosses the seam
-    CHECK(clampedAtSeam > 0); // and at least one jitter draw reaches below 0 there: clamped, not wrapped
+    CHECK(wrappedHigh > 0); // the run wraps the jitter past the top ...
+    CHECK(wrappedLow > 0);  // ... and past the bottom after the first spawn
 }
 
 // R-GR-12 "Scan change is continuous": a changed scan only affects the time after the change.
@@ -964,4 +1016,353 @@ TEST_CASE("scan edge: the effective position survives a mode change with a hold"
     const double effective = grains::scan::fold(static_cast<double>(kAnchor) + snap.scanOffset, snap.edgeMode);
     CHECK(effective == Approx(0.83).margin(1.0e-5));
     CHECK(rig.startAt(96000) == Approx(effective).margin(1.0e-5));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Wrap-jitter (R-GR-12): in Wrap with a non-zero offset the jitter wraps across the source ends.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr int kJitterPeriod = 2400; // density 20 at 48 kHz: spawn k is at sample 2400 k
+constexpr std::uint64_t kJitterSeed = 5;
+
+EngineParams jitterGrid(float position, float scan, float jitter, ScanEdge edge = ScanEdge::Wrap)
+{
+    EngineParams p = gridParams(position, scan, jitter);
+    p.density = 20.0f;
+    p.scanEdge = edge;
+    return p;
+}
+
+struct Tally {
+    int wrapped = 0;
+    int clamped = 0;
+    double lo = 1.0; // lowest and highest start seen
+    double hi = 0.0;
+};
+
+// Checks spawns [from, to) of a rig against the oracle. The offset at a spawn is read from the
+// engine (held offsets only: the test never changes scan inside the window).
+Tally checkSpawns(Rig& rig, const std::vector<float>& draws, int from, int to, float position, float jitter, ScanEdge edge)
+{
+    Tally t;
+    for (int k = from; k < to; ++k) {
+        const int sample = k * kJitterPeriod;
+        rig.advanceTo(sample);
+        const double offset = rig.engine().scanOffset();
+        const Placement pl = oraclePlacement(static_cast<double>(position) + offset, jitter, draws[static_cast<std::size_t>(k)], edge,
+                                             offset != 0.0);
+        t.wrapped += pl.jitterWrapped ? 1 : 0;
+        t.clamped += pl.jitterClamped ? 1 : 0;
+        INFO("k=" << k << " offset=" << offset);
+        const double got = rig.startAt(sample);
+        t.lo = std::min(t.lo, got);
+        t.hi = std::max(t.hi, got);
+        CHECK_THAT(got, Catch::Matchers::WithinAbs(pl.start, kWrapTol));
+    }
+    return t;
+}
+
+} // namespace
+
+TEST_CASE("wrap-jitter: a held offset keeps wrapping after scan returns to 0", "[scan][wrapjitter]")
+{
+    constexpr float kPos = 0.8f; // held offset 0.25: the effective position 1.05 wraps to 0.05
+    constexpr float kJit = 0.5f;
+    Rig rig(jitterGrid(kPos, 0.25f, kJit), kSr, kJitterSeed);
+    const std::vector<float> draws = positionDraws(kJitterSeed, 40);
+    rig.advanceTo(48000);                                      // 1 s: offset 0.25
+    rig.engine().setParams(jitterGrid(kPos, 0.0f, kJit));      // hold
+    REQUIRE(rig.engine().scanOffset() == 0.25);
+    const Tally t = checkSpawns(rig, draws, 20, 40, kPos, kJit, ScanEdge::Wrap);
+    CHECK(t.wrapped >= 4); // effective 0.05 + jitter 0.5: many draws go below 0
+    CHECK(t.clamped == 0);
+    CHECK(rig.engine().scanOffset() == 0.25); // still held
+}
+
+TEST_CASE("wrap-jitter: Ping-pong jitter stays clamped near both ends", "[scan][wrapjitter][edge]")
+{
+    // Anchor 0.95 scanning up (folded anchor 0.95 .. 1.0 .. reflected) and anchor 0.05 scanning down.
+    for (const auto& c : {std::pair<float, float>{0.95f, 1.0f}, std::pair<float, float>{0.05f, -1.0f}}) {
+        INFO("position=" << c.first << " scan=" << c.second);
+        Rig rig(jitterGrid(c.first, c.second, 0.5f, ScanEdge::PingPong), kSr, kJitterSeed);
+        const std::vector<float> draws = positionDraws(kJitterSeed, 20);
+        const Tally t = checkSpawns(rig, draws, 0, 20, c.first, 0.5f, ScanEdge::PingPong);
+        CHECK(t.clamped > 0); // draws really leave [0, 1] here, and they clamp
+        CHECK(t.wrapped == 0);
+    }
+}
+
+TEST_CASE("wrap-jitter: jitter 0 places the grain at the folded anchor exactly", "[scan][wrapjitter]")
+{
+    Rig rig(jitterGrid(0.8f, 1.0f, 0.0f), kSr, kJitterSeed);
+    for (int k = 1; k <= 12; ++k) {
+        const double offset = static_cast<double>(1.0f) * static_cast<double>(k * kJitterPeriod) / kSr;
+        const double sum = static_cast<double>(0.8f) + offset;
+        const double folded = sum <= 1.0 ? sum : sum - std::floor(sum);
+        INFO("k=" << k);
+        CHECK_THAT(rig.startAt(k * kJitterPeriod), Catch::Matchers::WithinAbs(std::min(folded, (kLast - 2.0) / kLast), kWrapTol));
+    }
+}
+
+TEST_CASE("wrap-jitter: a mode switch re-evaluates wrap-jitter", "[scan][wrapjitter][mode]")
+{
+    constexpr float kPos = 0.8f;
+    constexpr float kJit = 0.5f;
+    Rig rig(jitterGrid(kPos, 0.25f, kJit), kSr, kJitterSeed);
+    const std::vector<float> draws = positionDraws(kJitterSeed, 60);
+    rig.advanceTo(48000);
+    rig.engine().setParams(jitterGrid(kPos, 0.0f, kJit)); // hold at 0.25: effective 0.05
+    const Tally wrap1 = checkSpawns(rig, draws, 20, 30, kPos, kJit, ScanEdge::Wrap);
+    CHECK(wrap1.wrapped > 0);
+    CHECK(wrap1.clamped == 0);
+
+    rig.engine().setParams(jitterGrid(kPos, 0.0f, kJit, ScanEdge::PingPong)); // continuous, now clamped
+    CHECK(rig.engine().scanOffset() != 0.0);
+    const Tally pp = checkSpawns(rig, draws, 30, 40, kPos, kJit, ScanEdge::PingPong);
+    CHECK(pp.clamped > 0);
+    CHECK(pp.wrapped == 0);
+
+    rig.engine().setParams(jitterGrid(kPos, 0.0f, kJit, ScanEdge::Wrap)); // back: wraps again
+    CHECK(rig.engine().scanOffset() != 0.0);
+    const Tally wrap2 = checkSpawns(rig, draws, 40, 50, kPos, kJit, ScanEdge::Wrap);
+    CHECK(wrap2.wrapped > 0);
+    CHECK(wrap2.clamped == 0);
+}
+
+TEST_CASE("wrap-jitter: large jitter covers the whole range and matches the rule", "[scan][wrapjitter]")
+{
+    for (const float jitter : {0.5f, 0.75f, 1.0f}) {
+        INFO("jitter=" << jitter);
+        Rig rig(jitterGrid(0.5f, 0.3f, jitter), kSr, kJitterSeed);
+        const std::vector<float> draws = positionDraws(kJitterSeed, 40);
+        const Tally t = checkSpawns(rig, draws, 1, 40, 0.5f, jitter, ScanEdge::Wrap);
+        CHECK(t.lo >= -kTol); // every start is inside [0, 1]
+        CHECK(t.hi <= 1.0 + kTol);
+        CHECK(t.lo < 0.15);   // and they land near both source ends
+        CHECK(t.hi > 0.85);
+        CHECK(t.wrapped > 5);
+        CHECK(t.clamped == 0);
+    }
+}
+
+TEST_CASE("wrap-jitter: every reset path clamps again", "[scan][wrapjitter][reset]")
+{
+    constexpr float kPos = 0.5f;
+    constexpr float kJit = 1.0f; // draws in [-1, 1]: about half of the sums leave [0, 1]
+    const double kEndStart = (kLast - 2.0) / kLast;
+    // Number of the next 16 spawns that sit exactly on a source end: only a clamp does that.
+    auto pinned = [&](Rig& rig, int firstSample) {
+        int n = 0;
+        for (int k = 0; k < 16; ++k) {
+            const double s = rig.startAt(firstSample + k * kJitterPeriod);
+            if (s <= kTol || s >= kEndStart - kTol) ++n;
+        }
+        return n;
+    };
+    // Holds offset 0.25 after 1 s of scanning (a rebase), as a user who stopped the scan would.
+    auto hold = [&](Rig& rig) {
+        rig.advanceTo(rig.now() + 48000);
+        rig.engine().setParams(jitterGrid(kPos, 0.0f, kJit));
+        REQUIRE(rig.engine().scanOffset() == 0.25);
+    };
+
+    SECTION("control: while the offset is held, nothing is pinned to an end")
+    {
+        Rig rig(jitterGrid(kPos, 0.25f, kJit), kSr, kJitterSeed);
+        hold(rig);
+        CHECK(pinned(rig, rig.now()) == 0);
+    }
+    SECTION("prepare")
+    {
+        Rig rig(jitterGrid(kPos, 0.25f, kJit), kSr, kJitterSeed);
+        hold(rig);
+        rig.engine().prepare(kSr, kJitterSeed, InitialTransport::Playing);
+        CHECK(rig.engine().scanOffset() == 0.0);
+        rig.resetClock();
+        CHECK(pinned(rig, 0) > 2);
+    }
+    SECTION("stopNow then Play")
+    {
+        Rig rig(jitterGrid(kPos, 0.25f, kJit), kSr, kJitterSeed);
+        hold(rig);
+        rig.engine().stopNow();
+        CHECK(rig.engine().scanOffset() == 0.0);
+        rig.engine().setPlaying(true);
+        rig.resetClock();
+        CHECK(pinned(rig, 0) > 2);
+    }
+    SECTION("setSource")
+    {
+        Rig rig(jitterGrid(kPos, 0.25f, kJit), kSr, kJitterSeed);
+        hold(rig);
+        const SampleBuffer other(noise(kFrames, 17), noise(kFrames, 18), kSr);
+        rig.engine().setSource(&other);
+        CHECK(rig.engine().scanOffset() == 0.0);
+        CHECK(pinned(rig, rig.now()) > 2); // the scheduler keeps its grid; only the scan state restarts
+    }
+    SECTION("fade-out completion then restart")
+    {
+        Rig rig(jitterGrid(kPos, 0.25f, kJit), kSr, kJitterSeed);
+        hold(rig);
+        rig.engine().setPlaying(false);
+        rig.advanceTo(rig.now() + 4800);
+        REQUIRE(rig.engine().transportState() == grains::TransportGate::State::Stopped);
+        CHECK(rig.engine().scanOffset() == 0.0);
+        rig.engine().setPlaying(true);
+        rig.resetClock();
+        CHECK(pinned(rig, 0) > 2);
+    }
+}
+
+TEST_CASE("wrap-jitter: the rng stream is the same in Wrap-active, Ping-pong and inactive", "[scan][wrapjitter][rng]")
+{
+    const SampleBuffer src(noise(kFrames, 7), noise(kFrames, 8), kSr);
+    auto stateAfter = [&](ScanEdge edge, float scan) {
+        EngineParams p = busyScan(scan);
+        p.position = 0.95f;
+        p.positionJitter = 0.6f;
+        p.scanEdge = edge;
+        GranularEngine e;
+        e.prepare(kSr, 9, InitialTransport::Playing);
+        e.setSource(&src);
+        e.setParams(p);
+        renderBlocks(e, 48000);
+        return e.rngState();
+    };
+    const std::uint64_t active = stateAfter(ScanEdge::Wrap, 0.5f);
+    CHECK(stateAfter(ScanEdge::PingPong, 0.5f) == active);
+    CHECK(stateAfter(ScanEdge::Wrap, 0.0f) == active);
+    CHECK(active != GranularEngine().rngState()); // the engine really drew
+}
+
+TEST_CASE("wrap-jitter: block split near an edge is bit-identical", "[scan][wrapjitter][block_split]")
+{
+    EngineParams p = busyScan(0.5f);
+    p.position = 0.95f;
+    p.positionJitter = 0.6f;
+    const Pcm a = renderSplit(p, 48000, {512});
+    const Pcm b = renderSplit(p, 48000, {37});
+    const Pcm c = renderSplit(p, 48000, {48000});
+    CHECK(bitEqual(a.l, b.l));
+    CHECK(bitEqual(a.r, b.r));
+    CHECK(bitEqual(a.l, c.l));
+    CHECK(bitEqual(a.r, c.r));
+    // The same engine without the seam crossing renders something else, so the splits did exercise it.
+    EngineParams q = p;
+    q.scanEdge = ScanEdge::PingPong;
+    const Pcm pp = renderSplit(q, 48000, {512});
+    CHECK_FALSE(bitEqual(a.l, pp.l));
+}
+
+TEST_CASE("wrap-jitter: a grain started near the end is shortened, not wrapped", "[scan][wrapjitter][bounds]")
+{
+    // Zero everywhere but the head: a grain that read across the end would pick up the 0.9 block.
+    std::vector<float> l(static_cast<std::size_t>(kFrames), 0.0f);
+    for (std::size_t i = 0; i < 20000; ++i) l[i] = 0.9f;
+    const SampleBuffer src(l, l, kSr);
+    EngineParams p;
+    p.density = 40.0f;
+    p.grainSizeMs = 50.0f; // 2400 samples; about 1000 remain after the start
+    p.position = 0.99f;
+    p.positionJitter = 0.0f;
+    p.scan = 0.0001f; // a non-zero offset after the first spawn, anchor stays in the last 1%
+    GranularEngine e;
+    e.prepare(kSr, 3, InitialTransport::Playing);
+    e.setSource(&src);
+    e.setParams(p);
+    std::vector<float> outL(256), outR(256);
+    GrainSnapshot snap;
+    int activeBlocks = 0;
+    for (int i = 0; i < 100; ++i) { // 25600 samples
+        e.process(outL.data(), outR.data(), 256);
+        e.snapshotGrains(snap);
+        if (snap.count > 0) {
+            ++activeBlocks;
+            for (int g = 0; g < snap.count; ++g) CHECK(snap.marks[static_cast<std::size_t>(g)].position > 0.98f);
+        }
+        for (int j = 0; j < 256; ++j) {
+            CHECK(outL[static_cast<std::size_t>(j)] == 0.0f);
+            CHECK(outR[static_cast<std::size_t>(j)] == 0.0f);
+        }
+    }
+    CHECK(activeBlocks > 50);
+    CHECK(e.scanOffset() != 0.0);
+}
+
+TEST_CASE("wrap-jitter: extremes are finite and bounded in Wrap", "[scan][wrapjitter][extremes]")
+{
+    const SampleBuffer src(noise(kFrames, 7), noise(kFrames, 8), kSr);
+    int combos = 0;
+    for (const std::int64_t advance : {std::int64_t{0}, 48000LL * 7LL, 48000LL * 7LL + 12345LL})
+        for (const float scan : {-1.0f, 1.0f})
+            for (const float position : {-1.0f, 0.0f, 1.0f, 2.0f})
+                for (const float sizeMs : {1.0f, 1000.0f}) {
+                    INFO("advance=" << advance << " scan=" << scan << " position=" << position << " size=" << sizeMs);
+                    EngineParams p;
+                    p.scan = scan;
+                    p.position = position;
+                    p.positionJitter = 1.0f;
+                    p.density = 1000.0f;
+                    p.grainSizeMs = sizeMs;
+                    p.pitchSemitones = 24.0f;
+                    GranularEngine e;
+                    e.prepare(kSr, 3, InitialTransport::Playing);
+                    e.setSource(&src);
+                    e.setParams(p);
+                    e.advanceElapsedForTest(advance);
+                    CHECK(allFiniteBelowOne(renderCapture(e, 12000, 256)));
+                    ++combos;
+                }
+    CHECK(combos == 48);
+}
+
+TEST_CASE("wrap-jitter: offset 0 is bit-identical to Ping-pong, even near the edges", "[scan][wrapjitter][golden]")
+{
+    // Goldens (positionsDigest) are asserted above, unchanged; this adds high jitter at the edges.
+    for (const float position : {0.0f, 0.1f, 0.9f, 1.0f}) {
+        INFO("position=" << position);
+        EngineParams p = busyScan(0.0f);
+        p.position = position;
+        p.positionJitter = 0.6f;
+        const Pcm wrap = renderSplit(withEdge(p, ScanEdge::Wrap), 24000, {128});
+        const Pcm pp = renderSplit(withEdge(p, ScanEdge::PingPong), 24000, {128});
+        CHECK(bitEqual(wrap.l, pp.l));
+        CHECK(bitEqual(wrap.r, pp.r));
+    }
+}
+
+// R-WD-4 "Band shares the engine's rule": what the view draws (from the snapshot and the live knob)
+// contains every start the engine places next, and in Wrap the band really does split.
+TEST_CASE("wrap-jitter: every start lies inside the view's band segments", "[scan][wrapjitter][band]")
+{
+    constexpr float kPos = 0.8f;
+    constexpr float kJit = 0.3f;
+    constexpr double kBandTol = 1.0e-5; // float narrowing of the view's effective position
+    struct Case {
+        ScanEdge edge;
+        float scan; // scanned for 1 s, then held
+        bool expectSplit;
+    };
+    for (const Case& c : {Case{ScanEdge::Wrap, 0.25f, true}, Case{ScanEdge::PingPong, 0.25f, false}, Case{ScanEdge::Wrap, 0.0f, false}}) {
+        INFO("edge=" << static_cast<int>(c.edge) << " scan=" << c.scan);
+        Rig rig(jitterGrid(kPos, c.scan, kJit, c.edge), kSr, kJitterSeed);
+        rig.advanceTo(48000);
+        rig.engine().setParams(jitterGrid(kPos, 0.0f, kJit, c.edge)); // hold
+        GrainSnapshot snap;
+        rig.engine().snapshotGrains(snap);
+        const float effective = grains::effectivePosition(kPos, snap.scanOffset, snap.edgeMode);
+        const grains::BandSegments seg = grains::jitterBandSegments(effective, kJit, grains::scan::jitterWraps(snap.edgeMode, snap.scanActive != 0));
+        CHECK((seg.count == 2) == c.expectSplit);
+        for (int k = 20; k < 60; ++k) {
+            const double got = rig.startAt(k * kJitterPeriod);
+            bool inside = false;
+            for (int i = 0; i < seg.count; ++i)
+                inside = inside || (got >= static_cast<double>(seg.segments[static_cast<std::size_t>(i)].lo) - kBandTol
+                                    && got <= static_cast<double>(seg.segments[static_cast<std::size_t>(i)].hi) + kBandTol);
+            INFO("k=" << k << " start=" << got);
+            CHECK(inside);
+        }
+    }
 }

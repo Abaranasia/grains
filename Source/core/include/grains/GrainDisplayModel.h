@@ -18,13 +18,13 @@ public:
 
     // Fresh frame: shown at once. Returns true when a repaint is needed, i.e. the old or the new
     // frame has marks (empty to empty does not repaint), or its scanOffset or edgeMode differs from
-    // the shown frame (exact comparison; this also sets scanChanged()). No frame: counts an idle
+    // the shown frame, or its scanActive flag (exact comparison; this also sets scanChanged()). No frame: counts an idle
     // tick; on the kStaleTicks-th the marks clear and the display falls back to the anchor (offset 0,
-    // Wrap), and this returns true once. Later idle ticks return false.
+    // Wrap, scanActive 0), and this returns true once. Later idle ticks return false.
     bool tick(const GrainSnapshot* fresh) noexcept;
 
-    // True when the last tick() moved the marker and band, not only the dots: the scan offset or edge
-    // mode changed, or a stale transition dropped a non-zero offset. The marker and band span the full
+    // True when the last tick() moved the marker and band, not only the dots: the scan offset, edge
+    // mode or scanActive changed, or a stale transition dropped a non-zero offset or the flag. The marker and band span the full
     // waveform height, so the view then repaints the whole area instead of the lane strip.
     bool scanChanged() const noexcept { return scanChanged_; }
 

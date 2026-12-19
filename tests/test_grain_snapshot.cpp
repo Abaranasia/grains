@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -33,8 +34,8 @@ constexpr double kSr = 48000.0;
 constexpr int kBlock = 512;
 
 static_assert(sizeof(GrainMark) == 16, "a mark is 16 bytes");
-// v2 layout: version + count + 128 marks + scanOffset + edgeMode + 3 reserved bytes.
-static_assert(sizeof(GrainSnapshot) == 8 + 16 * GrainPool::kCapacity + 8, "snapshot v2 is 2064 bytes");
+// v3 layout: version + count + 128 marks + scanOffset + edgeMode + scanActive + 2 reserved bytes.
+static_assert(sizeof(GrainSnapshot) == 8 + 16 * GrainPool::kCapacity + 8, "snapshot v3 is 2064 bytes");
 static_assert(std::is_trivially_copyable<GrainSnapshot>::value, "the mailbox payload is a plain value");
 static_assert(GrainSnapshot{}.marks.size() == static_cast<std::size_t>(GrainPool::kCapacity),
               "one mark per pool slot");
@@ -77,7 +78,7 @@ TEST_CASE("snapshot: a default snapshot is empty and versioned", "[grain_snapsho
 {
     const GrainSnapshot s;
     CHECK(s.version == GrainSnapshot::kVersion);
-    CHECK(GrainSnapshot::kVersion == 2u);
+    CHECK(GrainSnapshot::kVersion == 3u);
     CHECK(s.count == 0);
     CHECK(s.scanOffset == 0.0f);
     CHECK(s.edgeMode == grains::ScanEdge::Wrap);
@@ -210,6 +211,141 @@ TEST_CASE("snapshot: a reset or no source reports offset 0", "[grain_snapshot][s
     CHECK(dirty.scanOffset == 0.0f); // stale content is overwritten
     CHECK(dirty.edgeMode == grains::ScanEdge::Wrap);
     CHECK(dirty.count == 0);
+}
+
+// R-WD-5 (v3) "Snapshot is versioned, version 3".
+TEST_CASE("snapshot: version 3 keeps the size and zeroed reserved bytes", "[grain_snapshot][scanactive]")
+{
+    const GrainSnapshot s;
+    CHECK(s.version == 3u);
+    CHECK(sizeof(GrainSnapshot) == 2064u);
+    CHECK(std::is_trivially_copyable<GrainSnapshot>::value);
+    CHECK(s.scanActive == 0);
+    CHECK(s.scanOffset == 0.0f);
+    CHECK(s.edgeMode == grains::ScanEdge::Wrap);
+    CHECK(s.reserved.size() == 2u);
+    for (const std::uint8_t b : s.reserved) CHECK(b == 0);
+
+    // The engine fills scanActive and leaves the reserved bytes alone.
+    const SampleBuffer src = makeSource(5);
+    GranularEngine e;
+    e.prepare(kSr, 1, grains::InitialTransport::Playing);
+    e.setSource(&src);
+    e.setParams(scanning(0.5f, grains::ScanEdge::Wrap, 20.0f));
+    run(e, 40);
+    const GrainSnapshot t = snap(e);
+    CHECK(t.scanActive == 1);
+    for (const std::uint8_t b : t.reserved) CHECK(b == 0);
+}
+
+// R-WD-5 "scanActive is 0 when stopped, reset or without a source".
+TEST_CASE("snapshot: scanActive is 0 when stopped, reset or without a source", "[grain_snapshot][scanactive]")
+{
+    const SampleBuffer a = makeSource(7);
+    const SampleBuffer b = makeSource(8);
+    GranularEngine e;
+    e.prepare(kSr, 1, grains::InitialTransport::Playing);
+    e.setSource(&a);
+    CHECK(snap(e).scanActive == 0); // freshly prepared, scan 0
+    e.setParams(scanning(0.5f, grains::ScanEdge::Wrap, 20.0f));
+
+    auto reachActive = [&] {
+        e.setPlaying(true);
+        run(e, 40);
+        REQUIRE(snap(e).scanActive == 1);
+    };
+    reachActive();
+    e.stopNow();
+    CHECK(snap(e).scanActive == 0);
+
+    reachActive();
+    e.setSource(&b);
+    CHECK(snap(e).scanActive == 0);
+
+    reachActive();
+    e.prepare(kSr, 1, grains::InitialTransport::Playing);
+    CHECK(snap(e).scanActive == 0);
+
+    reachActive();
+    e.setPlaying(false);
+    run(e, 20); // the fade-out completes inside
+    REQUIRE(e.transportState() == grains::TransportGate::State::Stopped);
+    CHECK(snap(e).scanActive == 0);
+
+    GrainSnapshot dirty;
+    dirty.scanActive = 1;
+    GranularEngine none;
+    none.prepare(kSr, 1, grains::InitialTransport::Playing);
+    none.snapshotGrains(dirty); // no source: the early return still overwrites the flag
+    CHECK(dirty.scanActive == 0);
+}
+
+TEST_CASE("snapshot: scanActive is 1 while scanning, with or without grains", "[grain_snapshot][scanactive]")
+{
+    const SampleBuffer src = makeSource(5);
+    for (const float density : {0.0f, 20.0f}) {
+        INFO("density=" << density);
+        GranularEngine e;
+        e.prepare(kSr, 1, grains::InitialTransport::Playing);
+        e.setSource(&src);
+        e.setParams(scanning(0.5f, grains::ScanEdge::Wrap, density));
+        run(e, 60);
+        const GrainSnapshot s = snap(e);
+        if (density > 0.0f) CHECK(s.count > 0);
+        else CHECK(s.count == 0);
+        CHECK(s.scanActive == 1);
+        CHECK(s.scanOffset > 0.0f);
+    }
+}
+
+// The flag is the engine's exact (double) test: the reduced float offset can read 0 while it is true.
+TEST_CASE("snapshot: scanActive agrees with the engine at the edge cases", "[grain_snapshot][scanactive][seam]")
+{
+    const SampleBuffer src = makeSource(5);
+    SECTION("a held raw offset of exactly 2.0 reduces to 0")
+    {
+        GranularEngine e;
+        e.prepare(kSr, 1, grains::InitialTransport::Playing);
+        e.setSource(&src);
+        e.setParams(scanning(1.0f, grains::ScanEdge::Wrap));
+        e.advanceElapsedForTest(96000); // 2 s at scan 1
+        REQUIRE(e.scanOffset() == 2.0);
+        const GrainSnapshot s = snap(e);
+        CHECK(s.scanOffset == 0.0f);
+        CHECK(s.scanActive == 1);
+    }
+    for (const float tiny : {std::numeric_limits<float>::denorm_min(), -std::numeric_limits<float>::denorm_min()}) {
+        SECTION(tiny > 0.0f ? "a positive denormal scan after one sample" : "a negative denormal scan after one sample")
+        {
+            GranularEngine e;
+            e.prepare(kSr, 1, grains::InitialTransport::Playing);
+            e.setSource(&src);
+            e.setParams(scanning(tiny, grains::ScanEdge::Wrap));
+            std::vector<float> l(1), r(1);
+            e.process(l.data(), r.data(), 1);
+            REQUIRE(e.scanOffset() != 0.0);
+            const GrainSnapshot s = snap(e);
+            CHECK(s.scanOffset == 0.0f); // underflows, or reduces to 2 and maps to 0
+            CHECK(s.scanActive == 1);
+        }
+    }
+    SECTION("scanOffset != 0 implies scanActive, over a sweep of held offsets")
+    {
+        int nonZero = 0;
+        for (const std::int64_t samples : {1LL, 4800LL, 48000LL, 72000LL, 95999LL, 96000LL, 96001LL, 150000LL}) {
+            GranularEngine e;
+            e.prepare(kSr, 1, grains::InitialTransport::Playing);
+            e.setSource(&src);
+            e.setParams(scanning(1.0f, grains::ScanEdge::PingPong));
+            e.advanceElapsedForTest(samples);
+            const GrainSnapshot s = snap(e);
+            if (s.scanOffset != 0.0f) {
+                ++nonZero;
+                CHECK(s.scanActive == 1);
+            }
+        }
+        CHECK(nonZero >= 6);
+    }
 }
 
 TEST_CASE("snapshot: count equals the active grains and every mark is normalised", "[grain_snapshot]")

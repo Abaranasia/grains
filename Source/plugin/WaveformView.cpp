@@ -74,7 +74,7 @@ void WaveformView::updateTimer()
     } else if (isTimerRunning()) {
         stopTimer();
         const bool hadMarks = model_.shown().count > 0;
-        const bool hadOffset = model_.shown().scanOffset != 0.0f;
+        const bool hadOffset = model_.shown().scanOffset != 0.0f || model_.shown().scanActive != 0;
         model_.reset();
         if (hadOffset)
             repaint(); // the marker and band return to the anchor: they span the full height
@@ -138,11 +138,16 @@ void WaveformView::paint(juce::Graphics& g)
     // displayed scan offset (the anchor itself while stopped or stale, when the offset is 0).
     const auto& shown = model_.shown();
     const float effective = grains::effectivePosition(position_, shown.scanOffset, shown.edgeMode);
-    const auto band = grains::jitterBand(effective, jitter_);
-    const float lo = grains::positionToX(band.lo, w);
-    const float hi = grains::positionToX(band.hi, w);
+    // Same rule as the engine's jitter placement: in Wrap with an active scan the band wraps across the
+    // ends and may be two segments; otherwise it is today's single clamped band.
+    const bool wraps = grains::scan::jitterWraps(shown.edgeMode, shown.scanActive != 0);
+    const auto band = grains::jitterBandSegments(effective, jitter_, wraps);
     g.setColour(kBand);
-    g.fillRect(lo, 0.0f, hi - lo, h);
+    for (int i = 0; i < band.count; ++i) {
+        const float lo = grains::positionToX(band.segments[static_cast<std::size_t>(i)].lo, w);
+        const float hi = grains::positionToX(band.segments[static_cast<std::size_t>(i)].hi, w);
+        g.fillRect(lo, 0.0f, hi - lo, h);
+    }
 
     if (showsWaveform()) { // no dots in the Empty and NoWaveform states
         const float stripTop = h - static_cast<float>(kStripHeight);

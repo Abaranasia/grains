@@ -2,6 +2,7 @@
 // R-WD-2: pixel <-> normalised position mapping and the jitter band.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <grains/ScanMath.h>
 #include <grains/WaveformGeometry.h>
@@ -11,7 +12,9 @@
 
 using Catch::Approx;
 using grains::Band;
+using grains::BandSegments;
 using grains::jitterBand;
+using grains::jitterBandSegments;
 using grains::positionToX;
 using grains::xToPosition;
 
@@ -122,4 +125,145 @@ TEST_CASE("effectivePosition: folds the sum in both modes", "[waveform][effectiv
             CHECK(v >= 0.0f);
             CHECK(v <= 1.0f);
         }
+}
+
+// ---------------------------------------------------------------------------------------------
+// R-WD-4 jitter band segments: one segment, or two when the wrapped band crosses a source end.
+
+namespace {
+
+constexpr double kSegTol = 1.0e-6; // enforced through WithinAbs: no relative slack
+
+void checkSegment(const grains::Band& b, double lo, double hi)
+{
+    CHECK_THAT(static_cast<double>(b.lo), Catch::Matchers::WithinAbs(lo, kSegTol));
+    CHECK_THAT(static_cast<double>(b.hi), Catch::Matchers::WithinAbs(hi, kSegTol));
+}
+
+} // namespace
+
+TEST_CASE("geometry: segments when not wrapping equal jitterBand exactly", "[waveform][segments]")
+{
+    int checked = 0;
+    for (const float p : {0.0f, 0.1f, 0.5f, 0.9f, 1.0f, -0.3f, 1.4f})
+        for (const float j : {0.0f, 0.2f, 0.5f, 0.75f, 1.0f, -0.1f}) {
+            INFO("p=" << p << " j=" << j);
+            const BandSegments s = jitterBandSegments(p, j, false);
+            const grains::Band expected = jitterBand(p, j);
+            REQUIRE(s.count == 1);
+            CHECK(s.segments[0].lo == expected.lo); // bit-exact: the clamped band of today
+            CHECK(s.segments[0].hi == expected.hi);
+            ++checked;
+        }
+    CHECK(checked == 42);
+    // The clamped band at an edge, as before this change.
+    const BandSegments edge = jitterBandSegments(0.9f, 0.2f, false);
+    REQUIRE(edge.count == 1);
+    checkSegment(edge.segments[0], 0.7, 1.0);
+}
+
+TEST_CASE("geometry: wrapped band inside the sample is one segment", "[waveform][segments]")
+{
+    const BandSegments s = jitterBandSegments(0.5f, 0.2f, true);
+    REQUIRE(s.count == 1);
+    checkSegment(s.segments[0], 0.3, 0.7);
+    const BandSegments t = jitterBandSegments(0.3f, 0.1f, true);
+    REQUIRE(t.count == 1);
+    checkSegment(t.segments[0], 0.2, 0.4);
+}
+
+TEST_CASE("geometry: wrapped band splits across the top edge", "[waveform][segments]")
+{
+    const BandSegments s = jitterBandSegments(0.9f, 0.2f, true);
+    REQUIRE(s.count == 2);
+    checkSegment(s.segments[0], 0.0, 0.1); // sorted by lo
+    checkSegment(s.segments[1], 0.7, 1.0);
+    const BandSegments t = jitterBandSegments(1.0f, 0.1f, true);
+    REQUIRE(t.count == 2);
+    checkSegment(t.segments[0], 0.0, 0.1);
+    checkSegment(t.segments[1], 0.9, 1.0);
+}
+
+TEST_CASE("geometry: wrapped band splits across the bottom edge", "[waveform][segments]")
+{
+    const BandSegments s = jitterBandSegments(0.1f, 0.2f, true);
+    REQUIRE(s.count == 2);
+    checkSegment(s.segments[0], 0.0, 0.3);
+    checkSegment(s.segments[1], 0.9, 1.0);
+    const BandSegments t = jitterBandSegments(0.0f, 0.1f, true);
+    REQUIRE(t.count == 2);
+    checkSegment(t.segments[0], 0.0, 0.1);
+    checkSegment(t.segments[1], 0.9, 1.0);
+}
+
+TEST_CASE("geometry: a band ending exactly on an edge is one segment", "[waveform][segments]")
+{
+    const BandSegments top = jitterBandSegments(0.8f, 0.2f, true); // hi is exactly 1.0
+    REQUIRE(top.count == 1);
+    checkSegment(top.segments[0], 0.6, 1.0);
+    const BandSegments bottom = jitterBandSegments(0.2f, 0.2f, true); // lo is exactly 0.0
+    REQUIRE(bottom.count == 1);
+    checkSegment(bottom.segments[0], 0.0, 0.4);
+}
+
+TEST_CASE("geometry: jitter of 0.5 or more covers the full width", "[waveform][segments]")
+{
+    int checked = 0;
+    for (const float j : {0.5f, 0.75f, 1.0f})
+        for (const float p : {0.0f, 0.25f, 0.5f, 0.99f, 1.0f}) {
+            INFO("p=" << p << " j=" << j);
+            const BandSegments s = jitterBandSegments(p, j, true);
+            REQUIRE(s.count == 1);
+            checkSegment(s.segments[0], 0.0, 1.0);
+            ++checked;
+        }
+    CHECK(checked == 15);
+}
+
+TEST_CASE("geometry: zero jitter is a zero-width band, never split", "[waveform][segments]")
+{
+    for (const float p : {0.0f, 0.37f, 1.0f}) {
+        INFO("p=" << p);
+        const BandSegments s = jitterBandSegments(p, 0.0f, true);
+        REQUIRE(s.count == 1);
+        checkSegment(s.segments[0], static_cast<double>(p), static_cast<double>(p));
+    }
+}
+
+TEST_CASE("geometry: NaN and negative inputs are sanitised like jitterBand", "[waveform][segments]")
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const BandSegments negJitter = jitterBandSegments(0.5f, -0.3f, true);
+    REQUIRE(negJitter.count == 1);
+    checkSegment(negJitter.segments[0], 0.5, 0.5);
+    const BandSegments nanJitter = jitterBandSegments(0.5f, nan, true);
+    REQUIRE(nanJitter.count == 1);
+    checkSegment(nanJitter.segments[0], 0.5, 0.5);
+    const BandSegments nanPos = jitterBandSegments(nan, 0.1f, true); // position reads as 0: splits at the bottom
+    REQUIRE(nanPos.count == 2);
+    checkSegment(nanPos.segments[0], 0.0, 0.1);
+    checkSegment(nanPos.segments[1], 0.9, 1.0);
+    const BandSegments farPos = jitterBandSegments(7.0f, 0.2f, true); // position clamps to 1
+    REQUIRE(farPos.count == 2);
+    checkSegment(farPos.segments[0], 0.0, 0.2);
+    checkSegment(farPos.segments[1], 0.8, 1.0);
+}
+
+TEST_CASE("geometry: segments are ordered and inside [0, 1] over a sweep", "[waveform][segments]")
+{
+    int splits = 0;
+    for (float p = 0.0f; p <= 1.0f; p += 0.03125f)
+        for (float j = 0.0f; j <= 1.0f; j += 0.0625f) {
+            INFO("p=" << p << " j=" << j);
+            const BandSegments s = jitterBandSegments(p, j, true);
+            REQUIRE((s.count == 1 || s.count == 2));
+            if (s.count == 2) ++splits;
+            for (int i = 0; i < s.count; ++i) {
+                CHECK(s.segments[static_cast<std::size_t>(i)].lo >= 0.0f);
+                CHECK(s.segments[static_cast<std::size_t>(i)].hi <= 1.0f);
+                CHECK(s.segments[static_cast<std::size_t>(i)].lo <= s.segments[static_cast<std::size_t>(i)].hi);
+            }
+            if (s.count == 2) CHECK(s.segments[0].hi <= s.segments[1].lo); // ordered, no overlap
+        }
+    CHECK(splits > 20);
 }

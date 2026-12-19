@@ -2,13 +2,20 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <grains/ParamLimits.h>
 #include <grains/ScanMath.h>
 
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <limits>
 
 using grains::ScanEdge;
 using grains::scan::fold;
+using grains::scan::jitterWraps;
+using grains::scan::jitteredStart;
 using grains::scan::reduceMod2;
 using grains::scan::sanitizeEdge;
 using grains::scan::wrap01;
@@ -115,4 +122,104 @@ TEST_CASE("sanitizeEdge", "[scan_math]")
     CHECK(sanitizeEdge(255) == ScanEdge::Wrap);
     CHECK(sanitizeEdge(-1) == ScanEdge::Wrap);
     CHECK(grains::kScanEdgeCount == 2);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Jitter placement (R-GR-12 "wrap-jitter"): jitteredStart and jitterWraps.
+
+namespace {
+bool bitEqualF(float a, float b)
+{
+    std::uint32_t x = 0, y = 0;
+    std::memcpy(&x, &a, sizeof a);
+    std::memcpy(&y, &b, sizeof b);
+    return x == y;
+}
+} // namespace
+
+TEST_CASE("jitterWraps truth table", "[scan_math][jitter]")
+{
+    CHECK(jitterWraps(ScanEdge::Wrap, true));
+    CHECK_FALSE(jitterWraps(ScanEdge::Wrap, false));
+    CHECK_FALSE(jitterWraps(ScanEdge::PingPong, true));
+    CHECK_FALSE(jitterWraps(ScanEdge::PingPong, false));
+}
+
+TEST_CASE("jitteredStart inactive and Ping-pong bit-equal sanitizeUnit(anchor + j * d, 0.5f)", "[scan_math][jitter]")
+{
+    int checked = 0;
+    for (float anchor = 0.0f; anchor <= 1.0f; anchor += 0.125f) {
+        for (float jitter = 0.0f; jitter <= 1.0f; jitter += 0.25f) {
+            for (float draw = -1.0f; draw <= 1.0f; draw += 0.1875f) {
+                const float expected = grains::limits::sanitizeUnit(anchor + jitter * draw, 0.5f);
+                INFO("anchor=" << anchor << " jitter=" << jitter << " draw=" << draw);
+                CHECK(bitEqualF(jitteredStart(anchor, jitter, draw, ScanEdge::Wrap, false), expected));
+                CHECK(bitEqualF(jitteredStart(anchor, jitter, draw, ScanEdge::PingPong, false), expected));
+                CHECK(bitEqualF(jitteredStart(anchor, jitter, draw, ScanEdge::PingPong, true), expected));
+                ++checked;
+            }
+        }
+    }
+    CHECK(checked > 400);
+    // A sum past the edge clamps (does not wrap) when inactive.
+    CHECK(jitteredStart(0.95f, 1.0f, 0.2f, ScanEdge::Wrap, false) == 1.0f);
+    CHECK(jitteredStart(0.05f, 1.0f, -0.2f, ScanEdge::Wrap, false) == 0.0f);
+    CHECK(jitteredStart(0.95f, 1.0f, 0.2f, ScanEdge::PingPong, true) == 1.0f);
+}
+
+TEST_CASE("jitteredStart active: in-range sums are untouched and exact 0 and 1 are kept", "[scan_math][jitter]")
+{
+    CHECK(bitEqualF(jitteredStart(0.5f, 0.25f, 0.5f, ScanEdge::Wrap, true), 0.5f + 0.25f * 0.5f));
+    CHECK(bitEqualF(jitteredStart(0.3f, 0.0f, 0.7f, ScanEdge::Wrap, true), 0.3f));
+    CHECK(jitteredStart(0.75f, 0.25f, 1.0f, ScanEdge::Wrap, true) == 1.0f);   // exactly 1.0 stays 1.0
+    CHECK(jitteredStart(0.25f, 0.25f, -1.0f, ScanEdge::Wrap, true) == 0.0f);  // exactly 0.0 stays 0.0
+    CHECK(jitteredStart(0.0f, 0.0f, 0.3f, ScanEdge::Wrap, true) == 0.0f);
+    CHECK(jitteredStart(1.0f, 0.0f, 0.3f, ScanEdge::Wrap, true) == 1.0f);
+}
+
+TEST_CASE("jitteredStart active: sums outside [0, 1] wrap", "[scan_math][jitter]")
+{
+    using Catch::Matchers::WithinAbs;
+    CHECK_THAT(static_cast<double>(jitteredStart(0.95f, 1.0f, 0.2f, ScanEdge::Wrap, true)), WithinAbs(0.15, 1e-6));
+    CHECK_THAT(static_cast<double>(jitteredStart(1.0f, 0.05f, 1.0f, ScanEdge::Wrap, true)), WithinAbs(0.05, 1e-6));
+    CHECK_THAT(static_cast<double>(jitteredStart(0.05f, 1.0f, -0.2f, ScanEdge::Wrap, true)), WithinAbs(0.85, 1e-6));
+    CHECK_THAT(static_cast<double>(jitteredStart(0.0f, 0.1f, -1.0f, ScanEdge::Wrap, true)), WithinAbs(0.9, 1e-6));
+    CHECK_THAT(static_cast<double>(jitteredStart(0.5f, 1.0f, 1.0f, ScanEdge::Wrap, true)), WithinAbs(0.5, 1e-6)); // 1.5 -> 0.5
+}
+
+TEST_CASE("jitteredStart NaN gives 0.5 in every mode", "[scan_math][jitter]")
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK(jitteredStart(nan, 0.5f, 0.5f, ScanEdge::Wrap, true) == 0.5f);
+    CHECK(jitteredStart(0.5f, nan, 0.5f, ScanEdge::Wrap, true) == 0.5f);
+    CHECK(jitteredStart(0.5f, 0.5f, nan, ScanEdge::Wrap, true) == 0.5f);
+    CHECK(jitteredStart(nan, 0.5f, 0.5f, ScanEdge::Wrap, false) == 0.5f);
+    CHECK(jitteredStart(nan, 0.5f, 0.5f, ScanEdge::PingPong, true) == 0.5f);
+}
+
+TEST_CASE("jitteredStart tiny negative sum stays in [0, 1]", "[scan_math][jitter]")
+{
+    // wrap01(-1e-9) narrows to 1.0f: valid, and R-GR-3 shortens the grain as usual.
+    const float r = jitteredStart(0.0f, 1e-9f, -1.0f, ScanEdge::Wrap, true);
+    CHECK(r >= 0.0f);
+    CHECK(r <= 1.0f);
+    CHECK(r == 1.0f);
+}
+
+TEST_CASE("jitteredStart dense sweep stays in [0, 1]", "[scan_math][jitter]")
+{
+    int checked = 0;
+    for (float anchor = 0.0f; anchor <= 1.0f; anchor += 0.0625f) {
+        for (float jitter = 0.0f; jitter <= 1.0f; jitter += 0.125f) {
+            for (float draw = -1.0f; draw <= 1.0f; draw += 0.0625f) {
+                const float r = jitteredStart(anchor, jitter, draw, ScanEdge::Wrap, true);
+                INFO("anchor=" << anchor << " jitter=" << jitter << " draw=" << draw);
+                CHECK(r >= 0.0f);
+                CHECK(r <= 1.0f);
+                CHECK(std::isfinite(r));
+                ++checked;
+            }
+        }
+    }
+    CHECK(checked > 5000);
 }
