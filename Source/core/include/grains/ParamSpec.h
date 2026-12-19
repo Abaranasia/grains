@@ -22,6 +22,9 @@ enum class Id : int {
     Gain,
     Scan,     // appended so the earlier slots keep their index
     ScanEdge, // choice: Wrap / Ping-pong; appended last for the same reason
+    FilterType,      // choice: Off / Lowpass / Highpass / Bandpass; the output filter rows are appended
+    FilterCutoff,    // Hz, log-like
+    FilterResonance, // 0-1, maps to Q 0.707-10
     Count
 };
 
@@ -51,6 +54,9 @@ inline constexpr float kSkewScan = 0.4f; // scan: finer resolution near 0 (tuned
 inline constexpr int kScanVersionHint = 2; // scan was added after the first release
 inline constexpr int kScanEdgeVersionHint = 3; // scanEdge was added after scan
 inline constexpr const char* kScanEdgeNames[kScanEdgeCount] = {"Wrap", "Ping-pong"};
+inline constexpr float kSkewCutoff = 0.23f; // log-like: the knob centre is about 1 kHz (0.5^(1/s) = 980 / 19980)
+inline constexpr int kFilterVersionHint = 4; // the three filter parameters were added after scanEdge
+inline constexpr const char* kFilterTypeNames[kFilterTypeCount] = {"Off", "Lowpass", "Highpass", "Bandpass"};
 } // namespace detail
 
 // Indexed by Id. Ranges and defaults derive from grains::limits and EngineParams{}.
@@ -74,6 +80,13 @@ inline constexpr std::array<Spec, kCount> kSpecs{{
     {"scanEdge", "Scan Edge", "", 0.0f, static_cast<float>(kScanEdgeCount - 1),
      static_cast<float>(static_cast<int>(detail::kDefaults.scanEdge)), 1.0f, false,
      detail::kScanEdgeVersionHint, kScanEdgeCount, detail::kScanEdgeNames},
+    {"filterType", "Filter Type", "", 0.0f, static_cast<float>(kFilterTypeCount - 1),
+     static_cast<float>(static_cast<int>(detail::kDefaults.filterType)), 1.0f, false, detail::kFilterVersionHint,
+     kFilterTypeCount, detail::kFilterTypeNames},
+    {"filterCutoff", "Filter Cutoff", "Hz", limits::kFilterCutoffMin, limits::kFilterCutoffMax,
+     detail::kDefaults.filterCutoffHz, detail::kSkewCutoff, false, detail::kFilterVersionHint},
+    {"filterResonance", "Filter Resonance", "", 0.0f, 1.0f, detail::kDefaults.filterResonance, 1.0f, false,
+     detail::kFilterVersionHint},
 }};
 
 // Plain value -> [0, 1] knob position. Clamps to [min, max]; NaN is treated as the default.
@@ -114,6 +127,16 @@ inline ScanEdge toScanEdge(float plain) noexcept
     return scan::sanitizeEdge(static_cast<int>(index));
 }
 
+// Choice index -> filter type: the nearest index, and Off for NaN, infinities and any index outside
+// 0..3 (an invalid index is never a valid response, and never the nearest one).
+inline FilterType toFilterType(float plain) noexcept
+{
+    if (!std::isfinite(plain)) return FilterType::Off;
+    const float index = std::round(plain);
+    if (index < 0.0f || index >= static_cast<float>(kFilterTypeCount)) return FilterType::Off;
+    return filter::sanitizeType(static_cast<int>(index));
+}
+
 // Plain values (indexed by Id) -> engine parameters, already clamped. Density in (0, kDensityMin)
 // snaps up to kDensityMin; only an exact 0 means "off".
 inline EngineParams toEngineParams(const std::array<float, kCount>& plain) noexcept
@@ -131,6 +154,12 @@ inline EngineParams toEngineParams(const std::array<float, kCount>& plain) noexc
     e.gain = at(Id::Gain);
     e.scan = at(Id::Scan);
     e.scanEdge = toScanEdge(at(Id::ScanEdge));
+    e.filterType = toFilterType(at(Id::FilterType));
+    // Non-finite cutoff and resonance mean their defaults (clamped() alone would pin +inf to the maximum).
+    const float cutoff = at(Id::FilterCutoff);
+    const float resonance = at(Id::FilterResonance);
+    e.filterCutoffHz = std::isfinite(cutoff) ? cutoff : detail::kDefaults.filterCutoffHz;
+    e.filterResonance = std::isfinite(resonance) ? resonance : detail::kDefaults.filterResonance;
     return e.clamped();
 }
 
