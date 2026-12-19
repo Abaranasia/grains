@@ -1,0 +1,315 @@
+# Delta for Waveform Display
+
+Convention: [Automated] = Catch2 on `grains_core` (host-free); [Manual] = manual verification (JUCE glue).
+
+Definition used below: the effective position is `fold(position + scanOffset, edgeMode)`, where `fold` is the shared core fold function of `grain-rendering` R-GR-12, `position` is the live knob value, and `scanOffset` and `edgeMode` come from the latest displayed grain snapshot. When no snapshot is displayed (Stopped after reset, stale, or none yet) `scanOffset` is 0 and the effective position equals the anchor `position`.
+
+## MODIFIED Requirements
+
+### R-WD-4 Waveform view
+The editor MUST show a `WaveformView` above the generic parameter editor, displaying the full sample (no zoom or scroll) as mixed mono min/max peaks, a position marker, and a read-only jitter band, both derived via `WaveformGeometry`. The marker MUST be drawn at the effective position, and the jitter band MUST be computed from the effective position and `positionJitter` (`[effective - jitter, effective + jitter]` clamped to [0, 1]), so with `scan` active and the plugin playing, both follow the scanned read point live in both edge modes (Wrap jumps at the ends, Ping-pong reflects). The effective position MUST use the live `position` knob value (so knob moves are reflected immediately, not delayed to the next snapshot) combined with the `scanOffset` and `edgeMode` of the latest displayed snapshot. When the plugin is Stopped, the display is stale, or no snapshot has been received, the effective position MUST fall back to the anchor (offset 0), so marker and band sit at `position` exactly as before this change. Mouse down in the view MUST set `position` to the clicked x (absolute jump) and subsequent drag MUST continue to update `position` from the pointer x (clamped to [0, 1]); this sets the anchor, not the effective position (see Known limitations). The drag MUST drive the `position` parameter through a `juce::ParameterAttachment`, calling begin-change-gesture on mouse down and end-change-gesture on mouse up so host automation records the move. The view MUST NOT change any parameter other than `position` (the jitter band is not draggable and the edge mode is not changed from the view). The marker and band MUST follow `position`, `positionJitter` and effective-position changes from automation, the generic sliders, or the scan. When no peaks are available, the view MUST show a "drop a sample" hint if no sample is loaded, and a "no waveform" indication if a sample is loaded without peaks. The waveform layer (peaks) MUST stay change-driven: it MUST repaint only on change (peaks or resize) and MUST be cached so a live tick does not recompute it. The marker and band are live layers: they MUST NOT be baked into a cache that goes stale when the effective position changes, and a change of the effective position MUST cause a full-area repaint of the marker and band (they span the full height of the waveform area, so a strip-only repaint is insufficient). The view MAY own a poll timer at a single named rate constant of 30 Hz, and that timer MUST run only while the view is showing, a waveform is displayed (Waveform state) and a poll function is set (started when all three hold, stopped on hide, on leaving the Waveform state, and on destruction). A timer tick MUST request a repaint only when a fresh grain frame was received that changes what is displayed (marks, `scanOffset` or `edgeMode`), or when the display model transitions to stale (R-WD-7); otherwise it MUST NOT repaint. A fresh frame with `count == 0` received while no markers are displayed and with unchanged `scanOffset` and `edgeMode` (for example the empty snapshot published every block while the transport is Stopped) does not change what is displayed and MUST NOT cause a repaint. The editor window size MUST be fixed (not resizable), taller than before to fit the view and the lane strip; all existing editor elements remain.
+
+#### Scenario: Click jumps position [Manual]
+- Given a loaded sample and `position` at 0.1
+- When the user clicks at 75% of the view width
+- Then `position` becomes 0.75 and the marker moves there immediately
+
+#### Scenario: Drag continues from click and clamps [Manual]
+- Given the user pressed in the view
+- When the pointer is dragged past the left and right edges
+- Then `position` follows the pointer and clamps to 0.0 and 1.0
+
+#### Scenario: Gestures recorded for automation [Manual]
+- Given the host is recording automation
+- When the user presses, drags, and releases in the view
+- Then one begin and one end change gesture bracket the move and the `position` automation lane records it
+
+#### Scenario: Jitter band is read-only and follows parameter [Manual]
+- Given a loaded sample
+- When the user drags the `positionJitter` slider
+- Then the band width updates, and dragging inside the view never changes `positionJitter`
+
+#### Scenario: Marker follows automation [Manual]
+- Given host automation moving `position`
+- When playback runs
+- Then the `position` marker follows the parameter change and repaints on the parameter change, not because of a timer tick
+
+#### Scenario: Effective position equals engine start position [Automated]
+- Given an engine with jitter 0 in each edge mode, a held non-zero offset, and a snapshot taken after a block
+- When `fold(position + snapshot.scanOffset, snapshot.edgeMode)` is computed with the same `position` and compared with the start position of a grain spawned next
+- Then they agree within 1e-5 of the source length (float narrowing of the offset), including after a reflection and across a rebase
+
+#### Scenario: Marker equals anchor when stopped or stale [Automated]
+- Given a displayed non-zero `scanOffset` and then a reset (Stopped) or a stale transition
+- When the effective position is computed for the view
+- Then it equals `position` exactly (offset 0, Wrap behaviour leaves values in [0, 1] unchanged)
+
+#### Scenario: Marker and band track the scan in Wrap [Manual]
+- Given a loaded sample, `scanEdge` = Wrap, `scan` = 0.1, `positionJitter` > 0, and Play pressed
+- When audio runs for several seconds
+- Then the marker and the jitter band move across the waveform with the read point and jump from the end to the start, the grain dots stay centred on the band, and each Play restarts them from the anchor
+
+#### Scenario: Marker and band track the scan in Ping-pong [Manual]
+- Given the same setup with `scanEdge` = Ping-pong
+- When the read point reaches either end
+- Then the marker and band reverse direction at the end (no jump), and the dots follow
+
+#### Scenario: Switching the mode while playing keeps the marker continuous [Manual]
+- Given Playing with `scan` active and the marker mid-sample
+- When `scanEdge` is switched between Wrap and Ping-pong
+- Then the marker does not jump
+
+#### Scenario: Knob move is immediate while scanning [Manual]
+- Given Playing with `scan` active
+- When the `position` slider is moved
+- Then the marker and band reflect the new effective position at the next repaint without waiting for a new snapshot
+
+#### Scenario: Marker returns to the anchor on Stop [Manual]
+- Given Playing with `scan` active and the marker away from the anchor
+- When Stop is pressed and the fade-out completes
+- Then the marker and band return to the `position` anchor
+
+#### Scenario: Empty state hint [Manual]
+- Given no sample loaded
+- When the editor is shown
+- Then the view shows a "drop a sample" hint instead of a waveform
+
+#### Scenario: Timer only while showing and fixed size [Manual]
+- Given the running editor
+- When the view is hidden or the editor is closed, and when the user tries to resize the window
+- Then the poll timer is stopped while hidden and after close, a single 30 Hz constant defines its rate, and the window does not resize
+
+#### Scenario: Idle tick does not repaint [Manual]
+- Given a loaded sample, host transport stopped, and markers already cleared
+- When the timer ticks repeatedly with no parameter or peaks change
+- Then no repaint is requested and the waveform layer is not recomputed
+
+#### Scenario: Stopped plugin publishing empty frames does not repaint [Manual]
+- Given a loaded sample, the plugin Stopped, its dots already cleared and offset 0, so every block publishes an empty snapshot
+- When the timer ticks repeatedly
+- Then no repaint is requested even though fresh empty frames keep arriving
+
+#### Scenario: Editor open during load [Manual]
+- Given the editor is open
+- When a sample finishes loading or the state is restored
+- Then the view updates without a crash or stale waveform
+
+### R-WD-5 Grain snapshot contract
+`GrainSnapshot` MUST be a plain, JUCE-free, trivially copyable value type with a fixed-capacity array of at most 128 `GrainMark` entries (matching the pool capacity), a `count`, a format `version` field so the layout can be extended without changing the mailbox, and (version 2) the scan display fields `scanOffset` and `edgeMode`. The current version constant `GrainSnapshot::kVersion` MUST be 2. Each `GrainMark` MUST carry: pool `slot` index, `position` (grain head position in the source, normalised to [0, 1]), `progress` (grain age fraction, [0, 1]) and `level` (envelope level at the current progress, [0, 1]); the `GrainMark` layout is unchanged. All normalised fields MUST be finite and clamped to [0, 1]; non-finite inputs MUST be treated as 0. `slot` MUST be less than the pool capacity. `count` MUST equal the engine's `activeGrainCount()` at the instant of capture and MUST NOT exceed 128. An engine with no source, or with no active grains, MUST yield `count == 0` and MUST NOT throw.
+
+`scanOffset` MUST be a finite `float` holding the engine's current scan offset (the `base + scan * elapsed / sampleRate` value at capture) reduced modulo 2 into [0, 2) in double precision BEFORE narrowing to `float`, so that a long-running scan does not lose precision; non-finite values MUST be stored as 0. Because the fold periods (1 for Wrap, 2 for Ping-pong) divide 2, the reduced value gives the same folded position as the unreduced one. `edgeMode` MUST hold the engine's applied edge mode (0 = Wrap, 1 = Ping-pong; any other value MUST be read as Wrap). A default-constructed snapshot MUST have `scanOffset` = 0 and `edgeMode` = Wrap. `scanOffset` MUST reflect the engine's offset regardless of `count` (it is reported while Playing even with no active grains); an engine with no source, or one that has just been reset, MUST report `scanOffset` = 0. `GranularEngine::snapshotGrains(GrainSnapshot&) const noexcept` MUST fill the snapshot by const iteration over the pool, with at most 128 iterations and no allocation, and the added fields MUST NOT change that read-only guarantee (R-GR-11).
+
+#### Scenario: Count equals active grains [Automated]
+- Given an engine rendering with several active grains
+- When a snapshot is taken after a block
+- Then `snapshot.count == engine.activeGrainCount()` and `count <= 128`
+
+#### Scenario: Marks are normalised and finite [Automated]
+- Given an engine rendering at extreme parameters (position outside [0, 1], extreme pitch and size)
+- When snapshots are taken after each block
+- Then every mark has `position`, `progress`, and `level` finite and within [0, 1], and `slot` below the pool capacity
+
+#### Scenario: Slots are distinct and stable [Automated]
+- Given an engine with several active grains
+- When a snapshot is taken
+- Then no two marks share a `slot`, and a grain keeps the same `slot` across consecutive snapshots while it lives
+
+#### Scenario: Empty and no source [Automated]
+- Given an engine with no source, and an engine with a source and density 0
+- When a snapshot is taken
+- Then `count == 0`, no exception is thrown, and the engine with no source reports `scanOffset` = 0
+
+#### Scenario: Saturated pool [Automated]
+- Given a saturated pool (density and size at their maxima)
+- When a snapshot is taken
+- Then `count` equals the pool capacity and never exceeds 128
+
+#### Scenario: Snapshot is versioned, version 2 [Automated]
+- Given a default-constructed `GrainSnapshot`
+- When its `version` is read
+- Then it equals 2, `scanOffset` is 0, `edgeMode` is Wrap, and the type is trivially copyable
+
+#### Scenario: Snapshot carries the scan offset [Automated]
+- Given an engine with `scan` = 0.5 rendered for a known time and a snapshot taken after a block
+- When `scanOffset` is read
+- Then it equals the engine offset (test accessor) reduced modulo 2, within float precision, and lies in [0, 2)
+
+#### Scenario: Offset is reduced modulo 2 before narrowing [Automated]
+- Given an engine whose raw offset is large (for example 1e6 + 0.25) and one with a negative raw offset (-0.25)
+- When snapshots are taken
+- Then `scanOffset` is 0.25 within 1e-6 for the first and 1.75 within 1e-6 for the second, and both are finite and within [0, 2)
+
+#### Scenario: Snapshot carries the edge mode [Automated]
+- Given engines with `scanEdge` = Wrap and Ping-pong
+- When snapshots are taken
+- Then `edgeMode` reads 0 and 1 respectively, and after a mode change it reads the new mode after the next `setParams`
+
+#### Scenario: Offset reported with no active grains [Automated]
+- Given an engine Playing with `scan` = 0.5 and density 0 (no grains) for a known time
+- When a snapshot is taken
+- Then `count == 0` and `scanOffset` equals the advancing offset reduced modulo 2
+
+#### Scenario: Reset zeroes the reported offset [Automated]
+- Given an engine with a non-zero offset
+- When it is hard-stopped or its source is swapped and a snapshot is taken
+- Then `scanOffset` is 0
+
+#### Scenario: Snapshot is still read-only with the new fields [Automated]
+- Given two engines with identical setup, one snapshotted after every block
+- When 2 s is rendered
+- Then the outputs are bit-identical and `activeGrainCount()` is unchanged by the snapshots
+
+### R-WD-6 Snapshot publication
+Snapshots MUST be published from the audio thread to the message thread through a generic, JUCE-free triple-buffer mailbox that is wait-free on both sides: the writer MUST NOT lock, wait, allocate, or throw, and the reader MUST NOT block the writer. A frame read by the reader MUST be tear-free (never a mix of two published frames), including its `scanOffset` and `edgeMode` fields, which therefore always belong to the same frame as the marks they were captured with. The reader MUST be able to tell whether a frame is fresh (newer than the last frame it consumed); consuming without a new publish MUST report not-fresh. The mailbox MUST be generic over the payload type so other display payloads can reuse it. The processor MUST publish after render on both the mono-source and stereo-source render paths of `processBlock` (the stereo early-return MUST NOT skip the publish), and MUST publish an empty snapshot (`count == 0`, `scanOffset` = 0, `edgeMode` = Wrap) after `prepareToPlay` so no stale marks or stale scan display survive a re-prepare. Publication MUST NOT alter audio output.
+
+#### Scenario: Reader sees last published frame [Automated]
+- Given a mailbox and a writer that publishes frames A then B
+- When the reader consumes
+- Then it receives B marked fresh, and a second consume reports not-fresh
+
+#### Scenario: Not fresh before any publish [Automated]
+- Given a newly created mailbox
+- When the reader consumes
+- Then it reports not-fresh
+
+#### Scenario: Tear-free under two-thread stress [Automated]
+- Given a writer thread publishing self-consistent `GrainSnapshot` v2 frames (all fields, including `scanOffset` and `edgeMode`, derived from one sequence number) at high rate and a reader thread consuming concurrently
+- When the stress run completes
+- Then every frame the reader obtains is internally consistent and sequence numbers it sees never decrease
+
+#### Scenario: Publish is allocation-free [Automated]
+- Given a test binary that counts global operator new/delete calls
+- When the counter is reset after preparation and many snapshot-and-publish cycles run
+- Then the allocation count is 0
+
+#### Scenario: Publish on mono and stereo paths [Manual]
+- Given a mono sample and a stereo sample loaded in turn
+- When audio runs
+- Then the lane strip shows live grains and the marker follows the scan for both
+
+#### Scenario: Empty snapshot after prepare [Manual]
+- Given grains were shown with a scan offset and the host re-prepares the plugin
+- When the next frame is displayed
+- Then no stale dots remain and the marker and band are at the anchor
+
+### R-WD-7 Live lane-dot view
+The view MUST show a strip under the waveform (inside the same view, below the peaks area) with one dot slot per pool slot, laid out on a fixed number of rows (the strip height and slot-to-row mapping are design decisions, constant for a given view size). A dot MUST be drawn at the x of the mark's `position` (via `WaveformGeometry`) on the row of its `slot`, with alpha derived from its `level` (louder envelope is more opaque; level 0 is faint or invisible). The dots are a live-only layer: they MUST NOT alter or invalidate the cached waveform layer.
+
+A JUCE-free `GrainDisplayModel` in `grains_core` MUST decide fresh versus stale: it takes the poll results and counts poll ticks (not wall-clock time), holds the last frame while frames keep arriving, and MUST clear the markers once no fresh frame has arrived for the stale timeout (one named constant of 250 ms, counted in poll ticks as 8 consecutive polls without a fresh frame, about 267 ms effective at 30 Hz; the poll rate is a separate single named constant of 30 Hz). Frames arriving again MUST resume display immediately. The model MUST report a stale transition exactly once per fresh-to-stale change so the view can repaint once to clear. Markers MUST be shown only in the Waveform state (peaks available) and MUST NOT be shown in the "no waveform" or "drop a sample" states. When the host is stopped (no `processBlock` publishes), the markers MUST clear after the same 8 polls (about 267 ms). Grains shorter than one audio block can start and finish between two snapshots and are not guaranteed to be shown (documented limitation; the display samples at block rate, so what is shown is representative, not exhaustive). When the plugin transport is Stopped (`transport-gate`), the processor publishes an empty snapshot (`count == 0`) every block once the grain pool has been reset (`plugin-shell` R-PS-4); the model MUST treat a fresh empty frame like any other fresh frame, so the markers clear at the first poll that receives it (and never later than the stale timeout), the model MUST report that fresh-with-marks to empty change as one repaint, and subsequent fresh empty frames MUST NOT report a repaint. The display MUST NOT require any new publish path, new polling rate, or Play/Stop knowledge.
+
+The model MUST also expose the displayed `scanOffset` and `edgeMode` (from the latest fresh frame), and the per-tick change report MUST include them: a poll that receives a fresh frame whose `scanOffset` or `edgeMode` differs (exact comparison) from the previously displayed values MUST report a change (and so a repaint), even when the marks are unchanged or `count == 0`. A fresh frame whose marks, `scanOffset` and `edgeMode` are all unchanged from an empty displayed state MUST NOT report a change. On the stale transition (and while stale) the exposed `scanOffset` MUST be 0 and `edgeMode` Wrap, so the view falls back to the anchor; the stale transition MUST still be reported exactly once, and it MUST be reported as a change when the displayed offset was non-zero or marks were shown. On a repaint caused by a change of `scanOffset` or `edgeMode`, the view MUST repaint the full waveform area (marker and band), not only the lane strip.
+
+#### Scenario: Fresh frame displays [Automated]
+- Given a display model and a fresh frame with 5 marks
+- When the model is updated
+- Then it exposes those 5 marks as visible
+
+#### Scenario: Marks held until the timeout [Automated]
+- Given a model that last received a fresh frame at t = 0
+- When it is polled 7 consecutive times without a new frame (one below the stale tick count)
+- Then the marks are still exposed and no stale transition is reported
+
+#### Scenario: Stale clears markers once [Automated]
+- Given a model that last received a fresh frame at t = 0
+- When it is polled the 8th consecutive time without a new frame (the stale tick count), and again later
+- Then the markers are cleared and the stale transition is reported exactly once
+
+#### Scenario: Fresh frame resumes after stale [Automated]
+- Given a model in the stale state
+- When a fresh frame arrives
+- Then markers are exposed again immediately
+
+#### Scenario: Constants are named and distinct [Automated]
+- Given the display model header
+- When the poll rate and stale timeout are inspected
+- Then the poll rate is a single named constant equal to 30 Hz and the stale timeout a single named constant of 250 ms, counted as 8 polls
+
+#### Scenario: Empty fresh snapshot clears model with one repaint [Automated]
+- Given `GrainDisplayModel` showing marks, then a fresh empty snapshot (`count == 0`, offset 0, Wrap)
+- When the model is updated
+- Then the markers are cleared, one repaint is reported, and subsequent fresh empty snapshots report none
+
+#### Scenario: Scan offset change reports a repaint [Automated]
+- Given a model displaying a frame with `scanOffset` = 0.25
+- When a fresh frame with `scanOffset` = 0.30 and the same marks arrives
+- Then the update reports a change and exposes 0.30
+
+#### Scenario: Scan offset change with no grains reports a repaint [Automated]
+- Given a model displaying an empty frame with `scanOffset` = 0.25
+- When a fresh empty frame with `scanOffset` = 0.30 arrives
+- Then the update reports a change (marker and band move even with no grains)
+
+#### Scenario: Edge mode change reports a repaint [Automated]
+- Given a model displaying a frame with `edgeMode` = Wrap
+- When a fresh frame with identical marks and `scanOffset` but `edgeMode` = Ping-pong arrives
+- Then the update reports a change and exposes Ping-pong
+
+#### Scenario: Unchanged fresh frame does not repaint [Automated]
+- Given a model displaying a frame with marks, `scanOffset` and `edgeMode`
+- When a fresh frame arrives with all three equal to the displayed values and no mark has changed
+- Then no scan-related change is reported (existing mark-change rules still apply)
+
+#### Scenario: Stale falls back to the anchor [Automated]
+- Given a model displaying a non-zero `scanOffset` in Ping-pong
+- When 8 consecutive polls pass without a fresh frame
+- Then the exposed `scanOffset` is 0 and `edgeMode` is Wrap, and the stale transition is reported exactly once
+
+#### Scenario: Fresh frame after stale restores the offset [Automated]
+- Given a model in the stale state
+- When a fresh frame with `scanOffset` = 0.7 and Ping-pong arrives
+- Then the model exposes 0.7 and Ping-pong immediately and reports a change
+
+#### Scenario: Dots appear under the waveform and follow the grains [Manual]
+- Given a loaded sample and audio running
+- When the user moves `position` and `positionJitter`
+- Then dots appear in the strip under the waveform, spread around the effective position, with alpha following each grain's envelope
+
+#### Scenario: Host stopped clears markers [Manual]
+- Given markers are showing and the DAW transport stops (no `processBlock` calls)
+- When 8 consecutive polls pass without a fresh frame (about 267 ms)
+- Then the markers clear, the marker and band return to the anchor, and the view stops repainting
+
+#### Scenario: No markers without a waveform [Manual]
+- Given no sample loaded, or a sample loaded with peaks unavailable
+- When audio runs or the view is shown
+- Then no grain markers are drawn and the existing hint or "no waveform" text is shown
+
+#### Scenario: Waveform layer not recomputed per tick [Manual]
+- Given a loaded sample and live markers and a moving scan running at 30 Hz
+- When the view repaints for live ticks only
+- Then the waveform comes from the cached image, the marker and band move, and resizing and DPI changes still render correctly
+
+#### Scenario: Scan repaint covers the full marker height [Manual]
+- Given Playing with `scan` active
+- When the marker and band move
+- Then no stale marker or band fragments remain above the lane strip (full-area repaint)
+
+#### Scenario: CPU with multiple instances [Manual]
+- Given several plugin instances open with their editors showing
+- When audio runs with the timer active
+- Then CPU use stays low and idle (hidden or stopped) views use no timer
+
+#### Scenario: Dots clear on Stop [Manual]
+- Given the plugin Playing with lane dots visible
+- When Stop is pressed and the fade-out completes
+- Then within one poll after the empty snapshot is polled, no dots are drawn (and no later than the stale timeout)
+
+#### Scenario: No dots while stopped after load [Manual]
+- Given a sample just loaded (default Stopped)
+- When the waveform view is shown
+- Then no grain dots are drawn until Play is pressed
+
+#### Scenario: Dots resume on Play [Manual]
+- Given the plugin Stopped with no dots
+- When Play is pressed
+- Then dots appear again as grains start and no new timer or publish path is involved
+
+## Assumptions / Known limitations
+
+- Click-to-set while scanning sets the anchor (`position`), not the effective position: with `scan` active, a click puts the anchor at the clicked x and the marker lands at `fold(clicked + scanOffset)`, which is elsewhere. Compensation (setting `position = unfold(clicked) - offset`) is out of scope and deferred to a follow-up.
+- Anchor-knob inversion: in a reflected Ping-pong half-cycle, dragging the `position` knob or clicking moves the effective position (marker, band, grains) the opposite way. Documented and intended (see `grain-rendering` R-GR-12).
+- The marker reads `position` live but `scanOffset` only once per audio block (and per poll tick), so while `scan` is non-zero the marker can lag the engine's exact read point by up to one block plus one poll interval.
+- The display samples at block rate; the offset is exact at capture, not interpolated between snapshots.
+
+## Out of scope (additions)
+Click-to-set compensation while scanning, changing the edge mode from the view, drawing the effective-position trail or the reflection indicator.
