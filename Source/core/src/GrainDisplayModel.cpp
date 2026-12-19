@@ -5,16 +5,25 @@ namespace grains {
 
 bool GrainDisplayModel::tick(const GrainSnapshot* fresh) noexcept
 {
+    scanChanged_ = false;
     if (fresh != nullptr) {
-        const bool repaint = shown_.count > 0 || fresh->count > 0;
+        const bool marks = shown_.count > 0 || fresh->count > 0;
+        scanChanged_ = fresh->scanOffset != shown_.scanOffset || fresh->edgeMode != shown_.edgeMode;
         shown_ = *fresh;
         idleTicks_ = 0;
-        return repaint;
+        return marks || scanChanged_;
     }
     if (idleTicks_ < kStaleTicks) ++idleTicks_; // saturates: the count never overflows while idle
-    if (idleTicks_ >= kStaleTicks && shown_.count > 0) {
+    if (idleTicks_ >= kStaleTicks) {
+        const bool hadMarks = shown_.count > 0;
+        const bool hadOffset = shown_.scanOffset != 0.0f;
+        // Back to the anchor. The mode is cleared without a repaint of its own: at offset 0 every
+        // fold leaves the position untouched.
         shown_.count = 0;
-        return true;
+        shown_.scanOffset = 0.0f;
+        shown_.edgeMode = ScanEdge::Wrap;
+        scanChanged_ = hadOffset;
+        return hadMarks || hadOffset;
     }
     return false;
 }
@@ -22,7 +31,10 @@ bool GrainDisplayModel::tick(const GrainSnapshot* fresh) noexcept
 void GrainDisplayModel::reset() noexcept
 {
     shown_.count = 0;
+    shown_.scanOffset = 0.0f;
+    shown_.edgeMode = ScanEdge::Wrap;
     idleTicks_ = 0;
+    scanChanged_ = false;
 }
 
 } // namespace grains

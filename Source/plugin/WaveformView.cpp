@@ -74,14 +74,24 @@ void WaveformView::updateTimer()
     } else if (isTimerRunning()) {
         stopTimer();
         const bool hadMarks = model_.shown().count > 0;
+        const bool hadOffset = model_.shown().scanOffset != 0.0f;
         model_.reset();
-        if (hadMarks) repaint(stripBounds());
+        if (hadOffset)
+            repaint(); // the marker and band return to the anchor: they span the full height
+        else if (hadMarks)
+            repaint(stripBounds());
     }
 }
 
 void WaveformView::timerCallback()
 {
-    if (model_.tick(pollGrains_ ? pollGrains_() : nullptr)) repaint(stripBounds());
+    if (!model_.tick(pollGrains_ ? pollGrains_() : nullptr)) return;
+    // The marker and band span the full waveform height, so a moved read point repaints everything;
+    // dots alone only need the lane strip.
+    if (model_.scanChanged())
+        repaint();
+    else
+        repaint(stripBounds());
 }
 
 void WaveformView::rebuildImage(float scale)
@@ -124,14 +134,17 @@ void WaveformView::paint(juce::Graphics& g)
         rebuildImage(scale);
     g.drawImage(image_, getLocalBounds().toFloat());
 
-    const auto band = grains::jitterBand(position_, jitter_);
+    // The marker and band sit where the grains are read from: the live knob value folded with the
+    // displayed scan offset (the anchor itself while stopped or stale, when the offset is 0).
+    const auto& shown = model_.shown();
+    const float effective = grains::effectivePosition(position_, shown.scanOffset, shown.edgeMode);
+    const auto band = grains::jitterBand(effective, jitter_);
     const float lo = grains::positionToX(band.lo, w);
     const float hi = grains::positionToX(band.hi, w);
     g.setColour(kBand);
     g.fillRect(lo, 0.0f, hi - lo, h);
 
     if (showsWaveform()) { // no dots in the Empty and NoWaveform states
-        const auto& shown = model_.shown();
         const float stripTop = h - static_cast<float>(kStripHeight);
         for (int i = 0; i < shown.count; ++i) {
             const auto& m = shown.marks[static_cast<std::size_t>(i)];
@@ -142,7 +155,7 @@ void WaveformView::paint(juce::Graphics& g)
         }
     }
 
-    const float x = grains::positionToX(position_, w);
+    const float x = grains::positionToX(effective, w);
     g.setColour(kMarker);
     g.drawLine(x, 0.0f, x, h, 2.0f);
 }

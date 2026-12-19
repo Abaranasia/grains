@@ -3,6 +3,7 @@
 
 #include <grains/EngineParams.h>
 
+#include <cstdint>
 #include <limits>
 
 using grains::EngineParams;
@@ -152,5 +153,23 @@ TEST_CASE("params: scan clamps to +-1 and NaN becomes 0", "[params][scan]")
         EngineParams p;
         p.scan = c.in;
         CHECK(p.clamped().scan == c.out);
+    }
+}
+
+// R-GR-12 "Invalid edge value maps to Wrap".
+TEST_CASE("scanEdge: invalid values clamp to Wrap", "[params][scan]")
+{
+    const EngineParams d;
+    CHECK(d.scanEdge == grains::ScanEdge::Wrap);
+    for (const grains::ScanEdge valid : {grains::ScanEdge::Wrap, grains::ScanEdge::PingPong}) {
+        EngineParams p;
+        p.scanEdge = valid;
+        CHECK(p.clamped().scanEdge == valid);
+    }
+    for (const int raw : {2, 255, -1}) {
+        INFO("raw=" << raw);
+        EngineParams p;
+        p.scanEdge = static_cast<grains::ScanEdge>(static_cast<std::uint8_t>(raw));
+        CHECK(p.clamped().scanEdge == grains::ScanEdge::Wrap);
     }
 }

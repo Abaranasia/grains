@@ -12,14 +12,16 @@
 using namespace grains;
 namespace pm = grains::params;
 
-TEST_CASE("param spec: ten stable, unique, ordered ids", "[param]")
+TEST_CASE("param spec: eleven stable, unique, ordered ids, scanEdge last", "[param]")
 {
-    static_assert(pm::kCount == 10);
-    CHECK(pm::kSpecs.size() == 10);
+    static_assert(pm::kCount == 11);
+    CHECK(pm::kSpecs.size() == 11);
+    static_assert(static_cast<int>(pm::Id::Scan) == 9);
+    static_assert(static_cast<int>(pm::Id::ScanEdge) == 10);
 
     const char* const expected[pm::kCount] = {"grainSize", "density",     "position",
                                               "positionJitter", "pitch", "pitchJitter",
-                                              "timingJitter", "panSpread", "gain", "scan"};
+                                              "timingJitter", "panSpread", "gain", "scan", "scanEdge"};
     for (int i = 0; i < pm::kCount; ++i) {
         INFO("index " << i);
         CHECK(std::string(pm::kSpecs[static_cast<std::size_t>(i)].id) == expected[i]);
@@ -76,6 +78,53 @@ TEST_CASE("param spec: table defaults equal EngineParams{}", "[param]")
     CHECK(d(pm::Id::PanSpread) == e.panSpread);
     CHECK(d(pm::Id::Gain) == e.gain);
     CHECK(d(pm::Id::Scan) == e.scan);
+    CHECK(d(pm::Id::ScanEdge) == static_cast<float>(static_cast<int>(e.scanEdge)));
+}
+
+// R-PM-1 "Existing IDs and order unchanged": the first ten entries keep their release identity.
+TEST_CASE("param spec: existing 10 ids unchanged", "[param]")
+{
+    const char* const released[10] = {"grainSize", "density", "position", "positionJitter", "pitch",
+                                      "pitchJitter", "timingJitter", "panSpread", "gain", "scan"};
+    for (std::size_t i = 0; i < 10; ++i) {
+        INFO("index " << i);
+        CHECK(std::string(pm::kSpecs[i].id) == released[i]);
+        CHECK(pm::kSpecs[i].choices == 0); // the earlier slots are all continuous
+    }
+}
+
+// R-PM-1 "Scan edge is an appended two-way choice".
+TEST_CASE("param spec: scanEdge is a two-way choice", "[param]")
+{
+    const auto& e = pm::kSpecs[static_cast<std::size_t>(pm::Id::ScanEdge)];
+    CHECK(std::string(e.id) == "scanEdge");
+    CHECK(std::strlen(e.name) > 0);
+    CHECK(e.choices == 2);
+    REQUIRE(e.choiceNames != nullptr);
+    CHECK(std::string(e.choiceNames[0]) == "Wrap");
+    CHECK(std::string(e.choiceNames[1]) == "Ping-pong");
+    CHECK(e.min == 0.0f);
+    CHECK(e.max == 1.0f);
+    CHECK(e.def == 0.0f);
+    CHECK(e.def == static_cast<float>(static_cast<int>(EngineParams{}.scanEdge)));
+    CHECK(e.skew == 1.0f);
+    CHECK_FALSE(e.symmetric);
+    CHECK(e.versionHint == 3);
+    CHECK(e.choices == kScanEdgeCount);
+    for (std::size_t i = 0; i < 10; ++i) CHECK(pm::kSpecs[i].choiceNames == nullptr);
+}
+
+// A choice snaps to the nearest index when a normalised value arrives (host or JUCE round trip).
+TEST_CASE("param spec: a choice rounds a normalised value to an index", "[param]")
+{
+    const auto& e = pm::kSpecs[static_cast<std::size_t>(pm::Id::ScanEdge)];
+    CHECK(pm::fromNormalised(e, 0.0f) == 0.0f);
+    CHECK(pm::fromNormalised(e, 0.4f) == 0.0f);
+    CHECK(pm::fromNormalised(e, 0.6f) == 1.0f);
+    CHECK(pm::fromNormalised(e, 1.0f) == 1.0f);
+    CHECK(pm::fromNormalised(e, std::numeric_limits<float>::quiet_NaN()) == 0.0f);
+    CHECK(pm::toNormalised(e, 0.0f) == 0.0f);
+    CHECK(pm::toNormalised(e, 1.0f) == 1.0f);
 }
 
 namespace {
@@ -117,6 +166,7 @@ TEST_CASE("param spec: normalised round trip and monotonic", "[param]")
 {
     for (const auto& s : pm::kSpecs) {
         INFO(s.id);
+        if (s.choices > 0) continue; // a choice snaps to an index; covered by its own test
         float prev = s.min;
         for (int i = 0; i <= 100; ++i) {
             const float n = static_cast<float>(i) / 100.0f;
@@ -132,6 +182,7 @@ TEST_CASE("param spec: skew midpoint matches the JUCE NormalisableRange formula"
 {
     for (const auto& s : pm::kSpecs) {
         INFO(s.id);
+        if (s.choices > 0) continue; // a choice is not a NormalisableRange
         const float span = s.max - s.min;
         for (const float n : {0.1f, 0.25f, 0.5f, 0.75f, 0.9f}) {
             CHECK(std::fabs(pm::fromNormalised(s, n) - juceToPlain(s, n)) < 1e-4f * span);
@@ -151,7 +202,7 @@ TEST_CASE("param spec: scan is symmetric about the centre of the control", "[par
     CHECK(scan.versionHint == 2);
     CHECK(std::string(scan.unit) == "len/s");
     for (std::size_t i = 0; i < pm::kCount; ++i)
-        if (i != static_cast<std::size_t>(pm::Id::Scan)) {
+        if (i != static_cast<std::size_t>(pm::Id::Scan) && i != static_cast<std::size_t>(pm::Id::ScanEdge)) {
             INFO(pm::kSpecs[i].id);
             CHECK_FALSE(pm::kSpecs[i].symmetric);
             CHECK(pm::kSpecs[i].versionHint == 1);
@@ -219,6 +270,7 @@ void checkSame(const EngineParams& a, const EngineParams& b)
     CHECK(a.panSpread == b.panSpread);
     CHECK(a.gain == b.gain);
     CHECK(a.scan == b.scan);
+    CHECK(a.scanEdge == b.scanEdge);
 }
 } // namespace
 
@@ -229,7 +281,7 @@ TEST_CASE("param map: defaults give EngineParams{}", "[param]")
 
 TEST_CASE("param map: each slot routes to its own field", "[param]")
 {
-    const Plain p{50.0f, 100.0f, 0.1f, 0.2f, 7.0f, 3.0f, 0.3f, 0.4f, 1.5f, -0.6f};
+    const Plain p{50.0f, 100.0f, 0.1f, 0.2f, 7.0f, 3.0f, 0.3f, 0.4f, 1.5f, -0.6f, 1.0f};
     const EngineParams e = pm::toEngineParams(p);
     CHECK(e.grainSizeMs == 50.0f);
     CHECK(e.density == 100.0f);
@@ -241,6 +293,30 @@ TEST_CASE("param map: each slot routes to its own field", "[param]")
     CHECK(e.panSpread == 0.4f);
     CHECK(e.gain == 1.5f);
     CHECK(e.scan == -0.6f);
+    CHECK(e.scanEdge == ScanEdge::PingPong);
+}
+
+// R-PM-3 "Scan edge index mapping": rounded to the nearest index; anything outside 0 and 1 is Wrap.
+TEST_CASE("param map: scan edge index mapping", "[param]")
+{
+    struct Case {
+        float in;
+        ScanEdge out;
+    };
+    const Case cases[] = {{0.0f, ScanEdge::Wrap},       {1.0f, ScanEdge::PingPong}, {0.4f, ScanEdge::Wrap},
+                          {0.6f, ScanEdge::PingPong},   {2.0f, ScanEdge::Wrap},     {-1.0f, ScanEdge::Wrap},
+                          {1.0e9f, ScanEdge::Wrap},     {kInf, ScanEdge::Wrap},     {-kInf, ScanEdge::Wrap},
+                          {kNaN, ScanEdge::Wrap}};
+    for (const Case& c : cases) {
+        INFO("in=" << c.in);
+        Plain p = defaults();
+        p[static_cast<std::size_t>(pm::Id::ScanEdge)] = c.in;
+        const EngineParams e = pm::toEngineParams(p);
+        CHECK(e.scanEdge == c.out);
+        // R-PM-3 "Invalid edge never reaches the engine as a third mode".
+        CHECK(e.scanEdge == e.clamped().scanEdge);
+        CHECK((e.scanEdge == ScanEdge::Wrap || e.scanEdge == ScanEdge::PingPong));
+    }
 }
 
 TEST_CASE("param map: density dead zone snaps up, exact zero stays off", "[param]")
