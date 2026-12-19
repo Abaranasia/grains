@@ -70,10 +70,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout GrainsAudioProcessor::create
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     for (const auto& s : pm::kSpecs) {
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{s.id, s.versionHint}, s.name,
-            juce::NormalisableRange<float>(s.min, s.max, 0.0f, s.skew, s.symmetric), s.def,
-            juce::AudioParameterFloatAttributes().withLabel(s.unit)));
+        const juce::ParameterID id{s.id, s.versionHint};
+        if (s.choices > 0) {
+            // A choice parameter: the raw value the processor reads back is the index, like the table's plain value.
+            juce::StringArray names;
+            for (int i = 0; i < s.choices; ++i) names.add(s.choiceNames[i]);
+            layout.add(std::make_unique<juce::AudioParameterChoice>(id, s.name, names, static_cast<int>(s.def)));
+        } else {
+            layout.add(std::make_unique<juce::AudioParameterFloat>(
+                id, s.name, juce::NormalisableRange<float>(s.min, s.max, 0.0f, s.skew, s.symmetric), s.def,
+                juce::AudioParameterFloatAttributes().withLabel(s.unit)));
+        }
     }
     return layout;
 }

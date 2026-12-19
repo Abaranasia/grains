@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <catch2/catch_test_macros.hpp>
 
+#include <grains/GrainSnapshot.h>
 #include <grains/TripleBuffer.h>
 
 #include <array>
@@ -167,4 +168,61 @@ TEST_CASE("triple buffer: two-thread stress never tears and sequence only increa
     CHECK(last == kFrames);
     CHECK(observed >= 1);
     CHECK(observed <= kFrames);
+}
+
+// R-WD-6 "Tear-free under two-thread stress" with the real payload: every field of a v2 snapshot,
+// including scanOffset and edgeMode, is derived from one sequence number, so a frame that mixes two
+// publishes shows two different numbers.
+TEST_CASE("triple buffer: a GrainSnapshot v2 frame never tears, offset and mode included", "[triple_buffer][stress][grain_snapshot]")
+{
+    using grains::GrainSnapshot;
+    using grains::ScanEdge;
+    constexpr std::uint64_t kFrames = 60000; // below 2^24: every sequence is exact as a float
+    const auto fill = [](GrainSnapshot& f, std::uint64_t seq) {
+        f.count = static_cast<std::int32_t>(seq % 100);
+        f.marks.front().position = static_cast<float>(seq);
+        f.marks.back().level = static_cast<float>(seq);
+        f.scanOffset = static_cast<float>(seq);
+        f.edgeMode = (seq & 1u) != 0 ? ScanEdge::PingPong : ScanEdge::Wrap;
+    };
+    const auto consistent = [](const GrainSnapshot& f) {
+        const auto seq = static_cast<std::uint64_t>(f.scanOffset);
+        return f.marks.front().position == f.scanOffset && f.marks.back().level == f.scanOffset
+               && f.count == static_cast<std::int32_t>(seq % 100)
+               && f.edgeMode == ((seq & 1u) != 0 ? ScanEdge::PingPong : ScanEdge::Wrap);
+    };
+    TripleBuffer<GrainSnapshot> buf;
+    std::atomic<bool> done{false};
+
+    std::thread producer([&] {
+        for (std::uint64_t seq = 1; seq <= kFrames; ++seq) {
+            fill(buf.back(), seq);
+            buf.publish();
+        }
+        done.store(true, std::memory_order_release);
+    });
+
+    float last = 0.0f;
+    std::uint64_t observed = 0;
+    std::uint64_t torn = 0;
+    std::uint64_t regressions = 0;
+    const auto poll = [&] {
+        if (!buf.update()) {
+            std::this_thread::yield();
+            return;
+        }
+        const GrainSnapshot& f = buf.front();
+        if (!consistent(f)) ++torn;
+        if (f.scanOffset <= last) ++regressions;
+        last = f.scanOffset;
+        ++observed;
+    };
+    while (!done.load(std::memory_order_acquire)) poll();
+    poll();
+    producer.join();
+
+    CHECK(torn == 0);
+    CHECK(regressions == 0);
+    CHECK(last == static_cast<float>(kFrames));
+    CHECK(observed >= 1);
 }

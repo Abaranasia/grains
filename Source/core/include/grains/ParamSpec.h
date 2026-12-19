@@ -20,7 +20,8 @@ enum class Id : int {
     TimingJitter,
     PanSpread,
     Gain,
-    Scan, // appended last so the earlier slots keep their index
+    Scan,     // appended so the earlier slots keep their index
+    ScanEdge, // choice: Wrap / Ping-pong; appended last for the same reason
     Count
 };
 
@@ -38,6 +39,9 @@ struct Spec {
     // Apply the skew symmetrically about the range centre (bipolar controls: fine near the middle).
     bool symmetric = false;
     int versionHint = 1; // host parameter version; raised when a parameter is added after release
+    // A choice parameter: `choices` > 0 labels in `choiceNames`, plain value = index in [0, choices - 1].
+    int choices = 0;
+    const char* const* choiceNames = nullptr;
 };
 
 namespace detail {
@@ -45,6 +49,8 @@ inline constexpr EngineParams kDefaults{};
 inline constexpr float kSkewWide = 0.3f; // wide log-like ranges (size, density)
 inline constexpr float kSkewScan = 0.4f; // scan: finer resolution near 0 (tuned by ear)
 inline constexpr int kScanVersionHint = 2; // scan was added after the first release
+inline constexpr int kScanEdgeVersionHint = 3; // scanEdge was added after scan
+inline constexpr const char* kScanEdgeNames[kScanEdgeCount] = {"Wrap", "Ping-pong"};
 } // namespace detail
 
 // Indexed by Id. Ranges and defaults derive from grains::limits and EngineParams{}.
@@ -65,6 +71,9 @@ inline constexpr std::array<Spec, kCount> kSpecs{{
     {"gain", "Gain", "", 0.0f, limits::kGainMax, detail::kDefaults.gain, 1.0f},
     {"scan", "Scan", "len/s", -limits::kScanMax, limits::kScanMax, detail::kDefaults.scan,
      detail::kSkewScan, true, detail::kScanVersionHint},
+    {"scanEdge", "Scan Edge", "", 0.0f, static_cast<float>(kScanEdgeCount - 1),
+     static_cast<float>(static_cast<int>(detail::kDefaults.scanEdge)), 1.0f, false,
+     detail::kScanEdgeVersionHint, kScanEdgeCount, detail::kScanEdgeNames},
 }};
 
 // Plain value -> [0, 1] knob position. Clamps to [min, max]; NaN is treated as the default.
@@ -81,16 +90,28 @@ inline float toNormalised(const Spec& s, float plain) noexcept
     return (1.0f + std::pow(std::abs(d), s.skew) * (d < 0.0f ? -1.0f : 1.0f)) / 2.0f;
 }
 
-// [0, 1] knob position -> plain value. Clamps to [0, 1]; NaN yields the default.
+// [0, 1] knob position -> plain value. Clamps to [0, 1]; NaN yields the default. A choice snaps to
+// the nearest index.
 inline float fromNormalised(const Spec& s, float norm) noexcept
 {
     if (std::isnan(norm)) return s.def;
     if (norm <= 0.0f) return s.min;
     if (norm >= 1.0f) return s.max;
+    if (s.choices > 0) return std::round(s.min + (s.max - s.min) * norm);
     if (!s.symmetric) return s.min + (s.max - s.min) * std::exp(std::log(norm) / s.skew);
     float d = 2.0f * norm - 1.0f;
     if (d != 0.0f) d = std::exp(std::log(std::abs(d)) / s.skew) * (d < 0.0f ? -1.0f : 1.0f);
     return s.min + (s.max - s.min) / 2.0f * (1.0f + d);
+}
+
+// Choice index -> edge mode: the nearest index, and Wrap for NaN, infinities and any index other
+// than 0 or 1 (an invalid index is never a third mode, and never the nearest valid one).
+inline ScanEdge toScanEdge(float plain) noexcept
+{
+    if (!std::isfinite(plain)) return ScanEdge::Wrap;
+    const float index = std::round(plain);
+    if (index < 0.0f || index >= static_cast<float>(kScanEdgeCount)) return ScanEdge::Wrap;
+    return scan::sanitizeEdge(static_cast<int>(index));
 }
 
 // Plain values (indexed by Id) -> engine parameters, already clamped. Density in (0, kDensityMin)
@@ -109,6 +130,7 @@ inline EngineParams toEngineParams(const std::array<float, kCount>& plain) noexc
     e.panSpread = at(Id::PanSpread);
     e.gain = at(Id::Gain);
     e.scan = at(Id::Scan);
+    e.scanEdge = toScanEdge(at(Id::ScanEdge));
     return e.clamped();
 }
 

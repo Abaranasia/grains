@@ -33,6 +33,8 @@ constexpr double kSr = 48000.0;
 constexpr int kBlock = 512;
 
 static_assert(sizeof(GrainMark) == 16, "a mark is 16 bytes");
+// v2 layout: version + count + 128 marks + scanOffset + edgeMode + 3 reserved bytes.
+static_assert(sizeof(GrainSnapshot) == 8 + 16 * GrainPool::kCapacity + 8, "snapshot v2 is 2064 bytes");
 static_assert(std::is_trivially_copyable<GrainSnapshot>::value, "the mailbox payload is a plain value");
 static_assert(GrainSnapshot{}.marks.size() == static_cast<std::size_t>(GrainPool::kCapacity),
               "one mark per pool slot");
@@ -75,8 +77,139 @@ TEST_CASE("snapshot: a default snapshot is empty and versioned", "[grain_snapsho
 {
     const GrainSnapshot s;
     CHECK(s.version == GrainSnapshot::kVersion);
-    CHECK(GrainSnapshot::kVersion == 1u);
+    CHECK(GrainSnapshot::kVersion == 2u);
     CHECK(s.count == 0);
+    CHECK(s.scanOffset == 0.0f);
+    CHECK(s.edgeMode == grains::ScanEdge::Wrap);
+    for (const std::uint8_t b : s.reserved) CHECK(b == 0);
+    CHECK(sizeof(GrainSnapshot) == 2064u);
+    CHECK(std::is_trivially_copyable<GrainSnapshot>::value);
+}
+
+namespace {
+
+// Scan-friendly engine: 0 density unless asked, so only the offset moves.
+EngineParams scanning(float scan, grains::ScanEdge edge, float density = 0.0f)
+{
+    EngineParams p = longGrains(density);
+    p.scan = scan;
+    p.scanEdge = edge;
+    return p;
+}
+
+double reduced(double off) { return off - 2.0 * std::floor(off / 2.0); }
+
+} // namespace
+
+// R-WD-5 "Snapshot carries the scan offset".
+TEST_CASE("snapshot: carries the scan offset reduced modulo 2", "[grain_snapshot][scan]")
+{
+    const SampleBuffer src = makeSource(5);
+    GranularEngine e;
+    e.prepare(kSr, 1, grains::InitialTransport::Playing);
+    e.setSource(&src);
+    e.setParams(scanning(0.5f, grains::ScanEdge::Wrap, 20.0f));
+    run(e, 100); // 51200 samples
+    GrainSnapshot s = snap(e);
+    CHECK_THAT(static_cast<double>(s.scanOffset), Catch::Matchers::WithinAbs(0.5 * 51200.0 / kSr, 1e-6));
+    CHECK_THAT(static_cast<double>(s.scanOffset), Catch::Matchers::WithinAbs(e.scanOffset(), 1e-6));
+
+    // Past 2: 3 s at scan 1 plus the blocks below, reported as the offset minus a multiple of 2.
+    GranularEngine f;
+    f.prepare(kSr, 1, grains::InitialTransport::Playing);
+    f.setSource(&src);
+    f.setParams(scanning(1.0f, grains::ScanEdge::PingPong, 20.0f));
+    f.advanceElapsedForTest(3 * 48000);
+    run(f, 47);
+    REQUIRE(f.scanOffset() > 3.0);
+    s = snap(f);
+    CHECK_THAT(static_cast<double>(s.scanOffset), Catch::Matchers::WithinAbs(reduced(f.scanOffset()), 1e-6));
+    CHECK(s.scanOffset >= 0.0f);
+    CHECK(s.scanOffset < 2.0f);
+}
+
+// R-WD-5 "Offset is reduced modulo 2 before narrowing": float(1e6 + 0.26) would already be 1e6 + 0.25.
+TEST_CASE("snapshot: the offset is reduced before narrowing to float", "[grain_snapshot][scan][seam]")
+{
+    const SampleBuffer src = makeSource(5);
+    GranularEngine big;
+    big.prepare(kSr, 1, grains::InitialTransport::Playing);
+    big.setSource(&src);
+    big.setParams(scanning(1.0f, grains::ScanEdge::PingPong));
+    big.advanceElapsedForTest(48000LL * 1000000LL + 12480); // offset 1e6 + 0.26
+    GrainSnapshot s = snap(big);
+    CHECK_THAT(static_cast<double>(s.scanOffset), Catch::Matchers::WithinAbs(0.26, 1e-6));
+    CHECK(std::isfinite(s.scanOffset));
+
+    GranularEngine neg;
+    neg.prepare(kSr, 1, grains::InitialTransport::Playing);
+    neg.setSource(&src);
+    neg.setParams(scanning(-1.0f, grains::ScanEdge::Wrap));
+    neg.advanceElapsedForTest(12480); // offset -0.26
+    REQUIRE(neg.scanOffset() < 0.0);
+    s = snap(neg);
+    CHECK_THAT(static_cast<double>(s.scanOffset), Catch::Matchers::WithinAbs(1.74, 1e-6));
+    CHECK(s.scanOffset >= 0.0f);
+    CHECK(s.scanOffset < 2.0f);
+}
+
+TEST_CASE("snapshot: carries the edge mode and follows a change", "[grain_snapshot][scan]")
+{
+    const SampleBuffer src = makeSource(5);
+    GranularEngine e;
+    e.prepare(kSr, 1, grains::InitialTransport::Playing);
+    e.setSource(&src);
+    e.setParams(scanning(0.3f, grains::ScanEdge::Wrap, 20.0f));
+    run(e, 4);
+    CHECK(snap(e).edgeMode == grains::ScanEdge::Wrap);
+    e.setParams(scanning(0.3f, grains::ScanEdge::PingPong, 20.0f));
+    CHECK(snap(e).edgeMode == grains::ScanEdge::PingPong);
+    e.setParams(scanning(0.3f, grains::ScanEdge::Wrap, 20.0f));
+    CHECK(snap(e).edgeMode == grains::ScanEdge::Wrap);
+}
+
+TEST_CASE("snapshot: the offset is reported with no active grains", "[grain_snapshot][scan]")
+{
+    const SampleBuffer src = makeSource(5);
+    GranularEngine e;
+    e.prepare(kSr, 1, grains::InitialTransport::Playing);
+    e.setSource(&src);
+    e.setParams(scanning(0.5f, grains::ScanEdge::PingPong, 0.0f)); // density 0: no grains
+    run(e, 60);
+    const GrainSnapshot s = snap(e);
+    CHECK(s.count == 0);
+    CHECK_THAT(static_cast<double>(s.scanOffset), Catch::Matchers::WithinAbs(0.5 * 60 * kBlock / kSr, 1e-6));
+    CHECK(s.scanOffset > 0.3f);
+}
+
+TEST_CASE("snapshot: a reset or no source reports offset 0", "[grain_snapshot][scan]")
+{
+    const SampleBuffer a = makeSource(7);
+    const SampleBuffer b = makeSource(8);
+    GranularEngine e;
+    e.prepare(kSr, 1, grains::InitialTransport::Playing);
+    e.setSource(&a);
+    e.setParams(scanning(0.5f, grains::ScanEdge::Wrap, 20.0f));
+    run(e, 40);
+    REQUIRE(snap(e).scanOffset > 0.1f);
+    e.stopNow();
+    CHECK(snap(e).scanOffset == 0.0f);
+
+    e.setPlaying(true);
+    run(e, 40);
+    REQUIRE(snap(e).scanOffset > 0.1f);
+    e.setSource(&b);
+    CHECK(snap(e).scanOffset == 0.0f);
+
+    GrainSnapshot dirty;
+    dirty.scanOffset = 0.7f;
+    dirty.edgeMode = grains::ScanEdge::PingPong;
+    GranularEngine none;
+    none.prepare(kSr, 1, grains::InitialTransport::Playing);
+    none.snapshotGrains(dirty);
+    CHECK(dirty.scanOffset == 0.0f); // stale content is overwritten
+    CHECK(dirty.edgeMode == grains::ScanEdge::Wrap);
+    CHECK(dirty.count == 0);
 }
 
 TEST_CASE("snapshot: count equals the active grains and every mark is normalised", "[grain_snapshot]")
@@ -276,7 +409,7 @@ struct Run {
     std::vector<int> active;
 };
 
-Run renderBlocks(bool snapshotting, int extraSnapshots, int blocks)
+Run renderBlocks(bool snapshotting, int extraSnapshots, int blocks, bool scanPingPong = false)
 {
     const SampleBuffer src = makeSource(9);
     GranularEngine e;
@@ -289,6 +422,10 @@ Run renderBlocks(bool snapshotting, int extraSnapshots, int blocks)
     p.pitchJitterSemitones = 5.0f;
     p.timingJitter = 0.4f;
     p.panSpread = 0.9f;
+    if (scanPingPong) {
+        p.scan = 0.6f;
+        p.scanEdge = grains::ScanEdge::PingPong;
+    }
     e.setParams(p);
     Run out;
     std::vector<float> l(kBlock), r(kBlock);
@@ -326,6 +463,17 @@ TEST_CASE("snapshot: repeated snapshots between blocks do not alter pool or RNG"
 {
     const Run a = renderBlocks(false, 0, 400);
     const Run b = renderBlocks(true, 5, 400);
+    CHECK(bitIdentical(a.L, b.L));
+    CHECK(bitIdentical(a.R, b.R));
+    CHECK(a.active == b.active);
+}
+
+// R-WD-5 "Snapshot is still read-only with the new fields".
+TEST_CASE("snapshot: scan fields do not alter the render", "[grain_snapshot][bit_identical][scan]")
+{
+    const Run a = renderBlocks(false, 0, 200, true); // 200 * 512 samples: crosses a Ping-pong reflection
+    const Run b = renderBlocks(true, 3, 200, true);
+    CHECK(*std::max_element(a.active.begin(), a.active.end()) > 0);
     CHECK(bitIdentical(a.L, b.L));
     CHECK(bitIdentical(a.R, b.R));
     CHECK(a.active == b.active);

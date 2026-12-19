@@ -2,6 +2,7 @@
 #pragma once
 
 #include <grains/ParamLimits.h>
+#include <grains/ScanMath.h>
 
 namespace grains {
 
@@ -17,6 +18,7 @@ struct EngineParams {
     float panSpread = 0.0f;                      // 0-1, 0 = centre
     float gain = limits::kGainDefault;           // 0-2
     float scan = 0.0f;                           // +-1 source lengths/s, 0 = static anchor
+    ScanEdge scanEdge = ScanEdge::Wrap;          // read point at the source ends: Wrap or PingPong
 
     // Every field clamped to its documented range; NaN becomes the field default.
     EngineParams clamped() const noexcept
@@ -33,6 +35,7 @@ struct EngineParams {
         c.panSpread = limits::sanitizeUnit(panSpread, d.panSpread);
         c.gain = limits::sanitizeGain(gain);
         c.scan = limits::sanitizeScan(scan);
+        c.scanEdge = scan::sanitizeEdge(static_cast<int>(scanEdge));
         return c;
     }
 };
