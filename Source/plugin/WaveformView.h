@@ -10,15 +10,15 @@
 #include <memory>
 
 // Full-sample waveform with the `position` marker and a read-only `positionJitter` band. Press sets
-// `position` to the clicked x and drag keeps updating it, inside one automation gesture. Below the
-// waveform a strip of lane dots shows the active grains (R-WD-7). The only polling is a 30 Hz timer that
+// `position` to the clicked x and drag keeps updating it, inside one automation gesture. Over the
+// waveform, one dot per active grain sits at its position, at a height set by its pan: right above the
+// centre line, left below (R-WD-7). The only polling is a 30 Hz timer that
 // runs while the view is showing a waveform and has a poll function; everything static repaints only on
 // change (peaks, parameter callbacks, resize). Message thread only.
 class WaveformView final : public juce::Component, private juce::Timer {
 public:
-    static constexpr int kStripHeight = 48; // lane-dot strip under the waveform
     static constexpr int kWaveformHeight = 140;
-    static constexpr int kViewHeight = kWaveformHeight + kStripHeight;
+    static constexpr int kViewHeight = kWaveformHeight;
 
     // Both parameters must outlive the view. Only `position` is ever written.
     WaveformView(juce::RangedAudioParameter& position, juce::RangedAudioParameter& positionJitter);
@@ -42,7 +42,6 @@ private:
     void timerCallback() override;
     void updateTimer();
     void rebuildImage(float scale);
-    juce::Rectangle<int> stripBounds() const { return getLocalBounds().removeFromBottom(kStripHeight); }
     bool showsWaveform() const { return display_ == grains::WaveformDisplay::Waveform && peaks_ != nullptr; }
     void setPositionFromMouse(const juce::MouseEvent& e);
 

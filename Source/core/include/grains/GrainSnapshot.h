@@ -15,14 +15,16 @@ struct GrainMark {
     float progress = 0.0f; // grain age fraction
     float level = 0.0f;    // envelope level at `progress`
     std::uint16_t slot = 0;     // pool slot index, below GrainPool::kCapacity
-    std::uint16_t reserved = 0; // keeps the mark at 16 bytes; room for a later field (grain direction)
+    // Version 4: the grain's spawn-time pan as a signed 16-bit code (GrainLane.h: panToInt16), in [-32767, 32767].
+    // Display only; replaces the former reserved bytes, so the mark stays 16 bytes.
+    std::int16_t pan = 0;
 };
 
 // Plain value copied from the audio thread to the message thread through a TripleBuffer. Fixed size,
 // so publishing never allocates. New fields are appended and kVersion is bumped, so a reader that
 // serialises the layout can tell which one it got.
 struct GrainSnapshot {
-    static constexpr std::uint32_t kVersion = 3;
+    static constexpr std::uint32_t kVersion = 4;
 
     std::uint32_t version = kVersion;
     std::int32_t count = 0; // equals the engine's activeGrainCount() at capture

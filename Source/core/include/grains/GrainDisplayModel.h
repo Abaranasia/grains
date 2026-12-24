@@ -5,10 +5,10 @@
 
 namespace grains {
 
-// R-WD-7: decides what the live grain strip shows, from poll results only. Time is counted in poll
+// R-WD-7: decides what the live grain dots show, from poll results only. Time is counted in poll
 // ticks (not wall-clock), so the behaviour is deterministic and testable. The view calls tick() once
 // per timer callback with the frame the mailbox returned (or nullptr when there was none) and
-// repaints the strip when it returns true.
+// repaints the whole view when it returns true.
 class GrainDisplayModel {
 public:
     static constexpr int kPollHz = 30; // the single poll-rate constant
@@ -24,8 +24,8 @@ public:
     bool tick(const GrainSnapshot* fresh) noexcept;
 
     // True when the last tick() moved the marker and band, not only the dots: the scan offset, edge
-    // mode or scanActive changed, or a stale transition dropped a non-zero offset or the flag. The marker and band span the full
-    // waveform height, so the view then repaints the whole area instead of the lane strip.
+    // mode or scanActive changed, or a stale transition dropped a non-zero offset or the flag. The view no longer
+    // needs it (dots and marker both repaint the whole view); it is kept for the model's tests.
     bool scanChanged() const noexcept { return scanChanged_; }
 
     // Clears the marks and the scan display (the view calls it when its timer stops). No repaint is
