@@ -118,12 +118,12 @@ The plugin MUST provide a custom editor that embeds `juce::GenericAudioProcessor
 - When `setStateInformation` is called
 - Then the saved values are restored and `scanEdge` reads Wrap
 
-#### Scenario: Pre-filter state restores filter Off [Catch2/Manual]
+#### Scenario: Pre-filter state restores filter Off [Manual]
 - Given a plugin with the filter set to Highpass, cutoff 5000, resonance 0.9, and state saved by a build without the filter (11 parameter values)
 - When `setStateInformation` is called
 - Then the 11 values are restored, `filterType` reads Off, `filterCutoff` 1000 and `filterResonance` 0
 
-#### Scenario: Missing-parameter default rule covers the choices and filter [Catch2]
+#### Scenario: Missing-parameter default rule covers the choices and filter [Manual]
 - Given the default-filling helper and a loaded state tree lacking `scanEdge`, `filterType`, `filterCutoff` and `filterResonance`
 - When the helper runs
 - Then each is written with its table default (Wrap, Off, 1000, 0) and every present parameter is left unchanged

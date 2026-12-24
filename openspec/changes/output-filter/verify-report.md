@@ -150,3 +150,7 @@ None.
 - S5 Mutation checks are reported by apply only; consider recording the commands in the PR description.
 
 Final verdict: PASS WITH WARNINGS. No CRITICAL issue; the implementation matches spec and design, and 463/468 tests pass in Debug/Release.
+
+## Resolution (review follow-ups)
+- W2: the two R-PS-7 scenarios "Pre-filter state restores filter Off" and "Missing-parameter default rule covers the choices and filter" are retagged [Manual] in `specs/plugin-shell/spec.md`; they match the delivered manual item 8.5.
+- W3: R-OF-6 in `specs/output-filter/spec.md` now says that filter state below 1e-20 flushes to zero and that the engine output limiter (`softLimit`) flushes the final output; the filter does not flush its own output.

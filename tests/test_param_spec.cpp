@@ -15,6 +15,8 @@ using namespace grains;
 using Catch::Matchers::WithinAbs;
 namespace pm = grains::params;
 
+// R-PM-1 "Table size and IDs" and, through the order of `expected`, "Existing IDs and order unchanged": this is the
+// authoritative id-order test (the released ids come first, new rows are appended).
 TEST_CASE("param spec: fourteen stable, unique, ordered ids, filter rows last", "[param]")
 {
     static_assert(pm::kCount == 14);
@@ -100,7 +102,8 @@ TEST_CASE("param spec: table defaults equal EngineParams{}", "[param]")
     CHECK(d(pm::Id::FilterResonance) == e.filterResonance);
 }
 
-// R-PM-1 "Existing IDs and order unchanged": the first ten entries keep their release identity.
+// R-PM-1 "Existing IDs and order unchanged": the first ten entries keep their release identity and stay
+// continuous (the full 14-id order is asserted in the first test of this file).
 TEST_CASE("param spec: existing 10 ids unchanged", "[param]")
 {
     const char* const released[10] = {"grainSize", "density", "position", "positionJitter", "pitch",
@@ -109,17 +112,6 @@ TEST_CASE("param spec: existing 10 ids unchanged", "[param]")
         INFO("index " << i);
         CHECK(std::string(pm::kSpecs[i].id) == released[i]);
         CHECK(pm::kSpecs[i].choices == 0); // the earlier slots are all continuous
-    }
-}
-
-// R-PM-1 "Existing IDs and order unchanged": the first eleven entries keep their identity.
-TEST_CASE("param spec: first eleven ids and order unchanged", "[param]")
-{
-    const char* const released[11] = {"grainSize", "density", "position", "positionJitter", "pitch", "pitchJitter",
-                                      "timingJitter", "panSpread", "gain", "scan", "scanEdge"};
-    for (std::size_t i = 0; i < 11; ++i) {
-        INFO("index " << i);
-        CHECK(std::string(pm::kSpecs[i].id) == released[i]);
     }
 }
 

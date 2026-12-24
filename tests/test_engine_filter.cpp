@@ -9,6 +9,7 @@
 #include <grains/TransportGate.h>
 
 #include "support/EngineHelpers.h"
+#include "support/FilterHelpers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +27,7 @@ using grains::InitialTransport;
 using grains::SampleBuffer;
 using grains::TransportGate;
 using grains_test::noise;
+using grains_test::rampLen;
 using grains_test::Out;
 
 namespace {
@@ -33,18 +35,7 @@ namespace {
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr float kInf = std::numeric_limits<float>::infinity();
 
-bool bitEqual(float a, float b)
-{
-    return std::memcmp(&a, &b, sizeof a) == 0;
-}
-
-bool bitEqual(const std::vector<float>& a, const std::vector<float>& b)
-{
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i)
-        if (!bitEqual(a[i], b[i])) return false;
-    return true;
-}
+using grains_test::bitEqual; // the Out overload below would otherwise hide the shared ones
 
 bool bitEqual(const Out& a, const Out& b)
 {
@@ -103,11 +94,6 @@ void append(Out& dst, const Out& src)
 SampleBuffer noiseSource(double sr, int frames = 60000)
 {
     return SampleBuffer(noise(frames, 1), noise(frames, 2), sr);
-}
-
-int rampLen(double sr)
-{
-    return static_cast<int>(std::lround(0.020 * sr));
 }
 
 } // namespace
