@@ -370,3 +370,28 @@ TEST_CASE("display model: the view falls back to the clamped band when inactive"
     CHECK(seg.segments[0].lo == grains::jitterBand(0.9f, 0.2f).lo); // exactly today's band
     CHECK(seg.segments[0].hi == grains::jitterBand(0.9f, 0.2f).hi);
 }
+
+// R-WD-7 (grain-lanes): a fresh frame shows every mark with its pan, and a pan-only change repaints.
+TEST_CASE("display model: a fresh frame displays each mark with its pan", "[grain_display_model][pan]")
+{
+    GrainDisplayModel m;
+    GrainSnapshot f = frame(4);
+    const std::int16_t pans[4] = {-32767, -1, 0, 32767};
+    for (std::size_t i = 0; i < 4; ++i) f.marks[i].pan = pans[i];
+    CHECK(m.tick(&f));
+    REQUIRE(m.shown().count == 4);
+    for (std::size_t i = 0; i < 4; ++i) CHECK(m.shown().marks[i].pan == pans[i]);
+}
+
+TEST_CASE("display model: a mark that differs only in pan reports a repaint", "[grain_display_model][pan]")
+{
+    GrainDisplayModel m;
+    GrainSnapshot a = frame(3);
+    a.marks[1].pan = 1000;
+    REQUIRE(m.tick(&a));
+    GrainSnapshot b = a;
+    b.marks[1].pan = -1000; // identical in every other field
+    CHECK(m.tick(&b));
+    CHECK(m.shown().marks[1].pan == -1000);
+    CHECK_FALSE(m.scanChanged()); // a dot move, not a marker or band move
+}

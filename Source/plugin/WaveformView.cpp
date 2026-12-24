@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "WaveformView.h"
 
+#include <grains/GrainLane.h>
 #include <grains/WaveformGeometry.h>
 
 #include <algorithm>
@@ -13,10 +14,9 @@ const juce::Colour kBand{0x40ffc857};
 const juce::Colour kMarker{0xffffc857};
 const juce::Colour kHint{0xff8a9099};
 const juce::Colour kDot{0xff7ee0a1};
-constexpr int kLaneRows = 8;
-constexpr float kRowPitch = 6.0f; // kLaneRows * kRowPitch == WaveformView::kStripHeight
 constexpr float kDotSize = 4.0f;
-static_assert(kLaneRows * static_cast<int>(kRowPitch) == WaveformView::kStripHeight);
+constexpr float kDotMargin = 1.0f; // keeps the anti-aliased edge of an extreme dot inside the view
+constexpr float kLaneInset = kDotMargin + kDotSize * 0.5f; // dot centres stay this far from the top and bottom
 
 float clampPeak(float v) { return std::clamp(v, -1.0f, 1.0f); }
 } // namespace
@@ -76,29 +76,21 @@ void WaveformView::updateTimer()
         const bool hadMarks = model_.shown().count > 0;
         const bool hadOffset = model_.shown().scanOffset != 0.0f || model_.shown().scanActive != 0;
         model_.reset();
-        if (hadOffset)
-            repaint(); // the marker and band return to the anchor: they span the full height
-        else if (hadMarks)
-            repaint(stripBounds());
+        if (hadMarks || hadOffset)
+            repaint(); // dots span the full height and the marker and band return to the anchor
     }
 }
 
 void WaveformView::timerCallback()
 {
-    if (!model_.tick(pollGrains_ ? pollGrains_() : nullptr)) return;
-    // The marker and band span the full waveform height, so a moved read point repaints everything;
-    // dots alone only need the lane strip.
-    if (model_.scanChanged())
-        repaint();
-    else
-        repaint(stripBounds());
+    // Dots reach all but one pixel at the top and bottom, so any change repaints the whole view.
+    if (model_.tick(pollGrains_ ? pollGrains_() : nullptr)) repaint();
 }
 
 void WaveformView::rebuildImage(float scale)
 {
     const int w = getWidth();
     const int h = getHeight();
-    const int waveH = h - kStripHeight;
     image_ = juce::Image(juce::Image::ARGB, std::max(1, juce::roundToInt(static_cast<float>(w) * scale)),
                          std::max(1, juce::roundToInt(static_cast<float>(h) * scale)), true);
     juce::Graphics g(image_);
@@ -106,7 +98,7 @@ void WaveformView::rebuildImage(float scale)
     g.fillAll(kBackground);
 
     if (showsWaveform()) {
-        const float mid = static_cast<float>(waveH) * 0.5f;
+        const float mid = static_cast<float>(h) * 0.5f;
         g.setColour(kWave);
         for (int x = 0; x < w; ++x) {
             const auto pk = grains::columnPeak(*peaks_, x, w);
@@ -118,7 +110,7 @@ void WaveformView::rebuildImage(float scale)
         g.setColour(kHint);
         g.setFont(14.0f);
         g.drawText(display_ == grains::WaveformDisplay::NoWaveform ? "No waveform" : "Drop a sample",
-                   juce::Rectangle<int>(0, 0, w, waveH), juce::Justification::centred);
+                   juce::Rectangle<int>(0, 0, w, h), juce::Justification::centred);
     }
     imageDirty_ = false;
 }
@@ -150,11 +142,10 @@ void WaveformView::paint(juce::Graphics& g)
     }
 
     if (showsWaveform()) { // no dots in the Empty and NoWaveform states
-        const float stripTop = h - static_cast<float>(kStripHeight);
         for (int i = 0; i < shown.count; ++i) {
             const auto& m = shown.marks[static_cast<std::size_t>(i)];
             const float cx = grains::positionToX(m.position, w);
-            const float cy = stripTop + static_cast<float>(m.slot % kLaneRows) * kRowPitch + kRowPitch * 0.5f;
+            const float cy = grains::panToLaneY(grains::int16ToPan(m.pan), h, kLaneInset);
             g.setColour(kDot.withAlpha(0.25f + 0.75f * m.level));
             g.fillEllipse(cx - kDotSize * 0.5f, cy - kDotSize * 0.5f, kDotSize, kDotSize);
         }
