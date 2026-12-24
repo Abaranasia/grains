@@ -74,7 +74,7 @@ Cutoff MUST be clamped to 0.45 x sampleRate at any rate (8 to 384 kHz). Resonanc
 - THEN the type is Off, values are clamped, and output is finite
 
 ### R-OF-6 Numeric safety
-A non-finite state MUST reset the filter. Output values below 1e-20 in magnitude MUST flush to zero. Process MUST NOT allocate or lock.
+A non-finite state MUST reset the filter. Filter state below 1e-20 in magnitude MUST flush to zero (the engine output limiter flushes the final output; the filter does not flush its own output). Process MUST NOT allocate or lock.
 
 #### Scenario: Non-finite state recovers [Catch2]
 - GIVEN a filter whose state is forced to NaN
@@ -84,7 +84,7 @@ A non-finite state MUST reset the filter. Output values below 1e-20 in magnitude
 #### Scenario: Denormal flush [Catch2]
 - GIVEN an excited filter then silent input
 - WHEN the tail decays
-- THEN no denormals appear and the output reaches exact 0
+- THEN no denormals appear and the filter state reaches exact 0
 
 #### Scenario: Allocation-free [Automated]
 - GIVEN an active filter
