@@ -17,7 +17,7 @@
 // change (peaks, parameter callbacks, resize). Message thread only.
 class WaveformView final : public juce::Component, private juce::Timer {
 public:
-    static constexpr int kWaveformHeight = 140;
+    static constexpr int kWaveformHeight = 180;
     static constexpr int kViewHeight = kWaveformHeight;
 
     // Both parameters must outlive the view. Only `position` is ever written.
