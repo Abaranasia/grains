@@ -61,7 +61,8 @@ add_executable(grains_tests
   test_engine_transport.cpp
   test_state_variable_filter.cpp
   test_output_filter.cpp
-  test_engine_filter.cpp)
+  test_engine_filter.cpp
+  test_controls_layout.cpp)
 target_include_directories(grains_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(grains_tests PRIVATE grains_core Catch2::Catch2WithMain Threads::Threads)
 grains_set_warnings(grains_tests)

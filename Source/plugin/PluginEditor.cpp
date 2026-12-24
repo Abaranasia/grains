@@ -15,10 +15,10 @@ GrainsEditor::GrainsEditor(GrainsAudioProcessor& p)
     : juce::AudioProcessorEditor(p),
       proc_(p),
       view_(*p.parameter("position"), *p.parameter("positionJitter")),
-      generic_(p)
+      panel_([&p](const juce::String& id) { return p.parameter(id); })
 {
     addAndMakeVisible(view_);
-    addAndMakeVisible(generic_);
+    addAndMakeVisible(panel_);
     addAndMakeVisible(load_);
     addAndMakeVisible(play_);
     addAndMakeVisible(stop_);
@@ -48,7 +48,8 @@ GrainsEditor::GrainsEditor(GrainsAudioProcessor& p)
     syncTransport();
     startTimerHz(kTransportPollHz);
     setResizable(false, false);
-    setSize(generic_.getWidth(), generic_.getHeight() + kBarHeight + kViewHeight);
+    // The window size comes from constants and the layout table: it must stay the last statement here.
+    setSize(grains::controls::kPanelWidth, kBarHeight + kViewHeight + grains::controls::kLayout.height);
 }
 
 GrainsEditor::~GrainsEditor()
@@ -76,7 +77,7 @@ void GrainsEditor::resized()
     stop_.setBounds(bar.removeFromLeft(kTransportButtonWidth));
     status_.setBounds(bar.reduced(8, 0));
     view_.setBounds(area.removeFromTop(kViewHeight));
-    generic_.setBounds(area);
+    panel_.setBounds(area);
 }
 
 bool GrainsEditor::isSampleFile(const juce::String& path)

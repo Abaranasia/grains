@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "ControlsPanel.h"
 #include "PluginProcessor.h"
 #include "WaveformView.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
-// Waveform view above the generic parameter editor, plus a Load button, drag-and-drop and a sample status label.
+// Waveform view above the controls panel, plus a Load button, drag-and-drop and a sample status label.
 class GrainsEditor final : public juce::AudioProcessorEditor,
                            public juce::FileDragAndDropTarget,
                            private juce::ChangeListener,
@@ -34,7 +35,7 @@ private:
 
     GrainsAudioProcessor& proc_;
     WaveformView view_;
-    juce::GenericAudioProcessorEditor generic_;
+    ControlsPanel panel_;
     juce::TextButton load_{"Load..."};
     juce::TextButton play_{"Play"};
     juce::TextButton stop_{"Stop"};
