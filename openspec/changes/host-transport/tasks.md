@@ -52,7 +52,7 @@ Dependencies: branch `feat/host-transport` sits on `feat/hermite-plugin-wiring` 
 
 ## Phase 1: Baseline
 
-- [ ] 1.1 Configure `ht-build-debug` and `ht-build-release` on C: (core tests only) and record the baseline test counts on the current branch before any edit (including the parent's commits). Confirm both are green. Save the counts for 4.1 and 4.2.
+- [x] 1.1 Configure `ht-build-debug` and `ht-build-release` on C: (core tests only) and record the baseline test counts on the current branch before any edit (including the parent's commits). Confirm both are green. Save the counts for 4.1 and 4.2.
 
 ## Phase 2: Tests RED (R-TG-11, R-TG-12, R-PM-1, R-PM-3, R-PS-3/7, R-CP-1..5, R-CP-7, R-CP-9)
 
@@ -60,79 +60,79 @@ Edit all three test files and the CMake list before building. Cases not listed a
 
 ### 2A `tests/test_host_transport.cpp` (new) and `tests/CMakeLists.txt`
 
-- [ ] 2.1 Register `test_host_transport.cpp` in `grains_tests` (`tests/CMakeLists.txt`, source list near line 67). (R-TG-11)
-- [ ] 2.2 Truth table of `effectivePlaying`: all 16 combinations of mode x hostInfo x hostPlaying x userPlaying against the spec table (written out as explicit expected values, not recomputed with the same formula). (R-TG-11)
-- [ ] 2.3 Truth table of `hostControls`: all 4 combinations of mode x hostInfo; true only for Host with info. (R-TG-11)
-- [ ] 2.4 `static_assert`s: both functions are `constexpr` evaluable (call inside a `static_assert`) and `noexcept` (`noexcept(...)`). Enum: `TransportMode::Manual == 0`, `Host == 1`. (R-TG-11)
-- [ ] 2.5 Property cases: Manual ignores `hostInfo`/`hostPlaying` for fixed `userPlaying`; Host with info ignores `userPlaying`; Host without info returns `userPlaying`. (R-TG-11)
-- [ ] 2.6 Engine cases with a real `GranularEngine`, bitwise comparison, expected to pass as soon as the rule exists (they pin the unchanged gate): host stop equals user stop; two host plays (true, false to zeros, true) give identical first N samples starting at gain 0; a request held true across many blocks equals an uninterrupted run (loop/seek); Manual through `effectivePlaying(Manual, ...)` equals passing the user flag directly. (R-TG-12)
-- [ ] 2.7 Engine cases for hard stop: `setSource` + `stopNow` + a true request at the next block restarts from gain 0 and matches a first Play from Stopped; the same after `prepare`. (R-TG-10, R-TG-12)
-- [ ] 2.8 Block quantisation: a request that flips between two blocks takes effect on the first sample of the next block. (R-TG-12)
+- [x] 2.1 Register `test_host_transport.cpp` in `grains_tests` (`tests/CMakeLists.txt`, source list near line 67). (R-TG-11)
+- [x] 2.2 Truth table of `effectivePlaying`: all 16 combinations of mode x hostInfo x hostPlaying x userPlaying against the spec table (written out as explicit expected values, not recomputed with the same formula). (R-TG-11)
+- [x] 2.3 Truth table of `hostControls`: all 4 combinations of mode x hostInfo; true only for Host with info. (R-TG-11)
+- [x] 2.4 `static_assert`s: both functions are `constexpr` evaluable (call inside a `static_assert`) and `noexcept` (`noexcept(...)`). Enum: `TransportMode::Manual == 0`, `Host == 1`. (R-TG-11)
+- [x] 2.5 Property cases: Manual ignores `hostInfo`/`hostPlaying` for fixed `userPlaying`; Host with info ignores `userPlaying`; Host without info returns `userPlaying`. (R-TG-11)
+- [x] 2.6 Engine cases with a real `GranularEngine`, bitwise comparison, expected to pass as soon as the rule exists (they pin the unchanged gate): host stop equals user stop; two host plays (true, false to zeros, true) give identical first N samples starting at gain 0; a request held true across many blocks equals an uninterrupted run (loop/seek); Manual through `effectivePlaying(Manual, ...)` equals passing the user flag directly. (R-TG-12)
+- [x] 2.7 Engine cases for hard stop: `setSource` + `stopNow` + a true request at the next block restarts from gain 0 and matches a first Play from Stopped; the same after `prepare`. (R-TG-10, R-TG-12)
+- [x] 2.8 Block quantisation: a request that flips between two blocks takes effect on the first sample of the next block. (R-TG-12)
 
 ### 2B `tests/test_param_spec.cpp`
 
-- [ ] 2.9 Count and order (lines ~18-32): retitle "sixteen ... transportMode last"; 15 -> 16 twice; add `static_assert(Id::TransportMode == 15)`; append `"transportMode"` to the expected id list. (R-PM-1)
-- [ ] 2.10 Defaults (~84): `transportMode` default is 0 and maps to `TransportMode::Manual`. (R-PM-1)
-- [ ] 2.11 New case "first fifteen unchanged": the existing 14-id list plus `"interpolation"`, with hints 1 (x9), 2, 3, 4, 4, 4, 5. (R-PM-1, automation identity)
-- [ ] 2.12 New case "transportMode is a two-way choice": id, name "Transport", names `Manual` / `Host`, min 0, max 1, default 0, skew 1, not symmetric, 2 choices, hint 6; host strings equal the labels. (R-PM-1, R-PS-3)
-- [ ] 2.13 Version hint case (~144-149): retitle; `maxHint` 5 -> 6; `TransportMode == 6`; Interpolation stays 5. (R-PM-1, R-PS-3)
-- [ ] 2.14 Slot routing (~434): append `1.0f` as the 16th value; the fifteen field checks stay unchanged. (R-PM-3)
-- [ ] 2.15 New case "transportMode index mapping" on `toTransportMode`: 0, 0.4, -0.4 -> Manual; 0.6, 1, 1.4 -> Host; 1.6, 2, -1, 1e9, +inf, -inf, NaN -> Manual. (R-PM-3)
-- [ ] 2.16 New case "the transport slot is not an engine field": `toEngineParams` with slot value 0 and with 1 yields equal `EngineParams` (compare every field). (R-PM-3)
-- [ ] 2.17 Verify (read, edit only if a literal 15 appears) that the extremes/clamp loops and the `addMissingParamDefaults` tests reach the 16th slot (missing -> Manual, present Host preserved). (R-PM-3, R-PS-7)
+- [x] 2.9 Count and order (lines ~18-32): retitle "sixteen ... transportMode last"; 15 -> 16 twice; add `static_assert(Id::TransportMode == 15)`; append `"transportMode"` to the expected id list. (R-PM-1)
+- [x] 2.10 Defaults (~84): `transportMode` default is 0 and maps to `TransportMode::Manual`. (R-PM-1)
+- [x] 2.11 New case "first fifteen unchanged": the existing 14-id list plus `"interpolation"`, with hints 1 (x9), 2, 3, 4, 4, 4, 5. (R-PM-1, automation identity)
+- [x] 2.12 New case "transportMode is a two-way choice": id, name "Transport", names `Manual` / `Host`, min 0, max 1, default 0, skew 1, not symmetric, 2 choices, hint 6; host strings equal the labels. (R-PM-1, R-PS-3)
+- [x] 2.13 Version hint case (~144-149): retitle; `maxHint` 5 -> 6; `TransportMode == 6`; Interpolation stays 5. (R-PM-1, R-PS-3)
+- [x] 2.14 Slot routing (~434): append `1.0f` as the 16th value; the fifteen field checks stay unchanged. (R-PM-3)
+- [x] 2.15 New case "transportMode index mapping" on `toTransportMode`: 0, 0.4, -0.4 -> Manual; 0.6, 1, 1.4 -> Host; 1.6, 2, -1, 1e9, +inf, -inf, NaN -> Manual. (R-PM-3)
+- [x] 2.16 New case "the transport slot is not an engine field": `toEngineParams` with slot value 0 and with 1 yields equal `EngineParams` (compare every field). (R-PM-3)
+- [x] 2.17 Verify (read, edit only if a literal 15 appears) that the extremes/clamp loops and the `addMissingParamDefaults` tests reach the 16th slot (missing -> Manual, present Host preserved). (R-PM-3, R-PS-7)
 
 ### 2C `tests/test_controls_layout.cpp`
 
-- [ ] 2.18 Line ~60: 15 -> 16 (all ids once). Lines ~77-79: `resized<14>` -> `<15>`, `<16>` -> `<17>`, `<15>` -> `<16>`. (R-CP-1)
-- [ ] 2.19 Order and group (~87-90): Grain ids gain `TransportMode`; it is `kRows[5]`; Pitch Jitter is `[7]`, Interpolation `[8]`. Line ~101: left rows 8 -> 9, right stays. (R-CP-2)
-- [ ] 2.20 Swap-index trap (~114-118): `swapped[14]` -> `[15]` (the last row); `reversed[5]` -> `reversed[6]`. This is required: index 5 is now a Grain row, so swapping 5 leaves the table ordered and the check would fail for the wrong reason. (R-CP-2)
-- [ ] 2.21 Kinds (~124-133): retitle and predicate include TransportMode; segmented 3 -> 4; faders stay 12. (R-CP-2)
-- [ ] 2.22 Labels (~159-161): array size 16; `"Transport"` after `"Timing Jitter"`; each at most 16 characters. (R-CP-3)
-- [ ] 2.23 Segment labels (~170-198): Transport has 2 segments, `Manual`, `Host`; counts equal the `Spec::choices`. (R-CP-3)
-- [ ] 2.24 Geometry (~283-300): retitle; left bottom 276 -> 304; panel height 328; `rows[5] == {16, 176, 352, 24}`; Pitch header y 184 -> 212; Interpolation `rows[8] == {16, 292, 352, 24}`; Resonance `rows[14]` -> `rows[15]`, same rect; window 548 (40 + 180 + 328). (R-CP-4)
-- [ ] 2.25 Counts (~308, ~321): `5 + 16` rects inside the panel; left 9 + 2 headers/rows, right stays. (R-CP-4)
-- [ ] 2.26 Re-derive the `withExtraRow` cases (~340-353): the left column is now the taller, so move the inserted Pitch row from index 8 to 9 and correct the comments. Expected values: Base 304 / 280, height 328; + Filter row 304 / 308, height 332 (right overtakes, +4); + Pitch row 332 / 280, height 356; + both 332 / 308, height 356 (the Filter row adds nothing); `roomy` padding 304 / 280, height 304 + 40 = 344. Retitle so it says the taller column drives the height. (R-CP-4)
-- [ ] 2.27 `segmentIndex` and `valueText` for TransportMode: 0.4 -> 0 / `Manual`; 0.6 and 9 -> 1 / `Host`; NaN, +inf, -inf -> 0 / `Manual`. (R-CP-5)
+- [x] 2.18 Line ~60: 15 -> 16 (all ids once). Lines ~77-79: `resized<14>` -> `<15>`, `<16>` -> `<17>`, `<15>` -> `<16>`. (R-CP-1)
+- [x] 2.19 Order and group (~87-90): Grain ids gain `TransportMode`; it is `kRows[5]`; Pitch Jitter is `[7]`, Interpolation `[8]`. Line ~101: left rows 8 -> 9, right stays. (R-CP-2)
+- [x] 2.20 Swap-index trap (~114-118): `swapped[14]` -> `[15]` (the last row); `reversed[5]` -> `reversed[6]`. This is required: index 5 is now a Grain row, so swapping 5 leaves the table ordered and the check would fail for the wrong reason. (R-CP-2)
+- [x] 2.21 Kinds (~124-133): retitle and predicate include TransportMode; segmented 3 -> 4; faders stay 12. (R-CP-2)
+- [x] 2.22 Labels (~159-161): array size 16; `"Transport"` after `"Timing Jitter"`; each at most 16 characters. (R-CP-3)
+- [x] 2.23 Segment labels (~170-198): Transport has 2 segments, `Manual`, `Host`; counts equal the `Spec::choices`. (R-CP-3)
+- [x] 2.24 Geometry (~283-300): retitle; left bottom 276 -> 304; panel height 328; `rows[5] == {16, 176, 352, 24}`; Pitch header y 184 -> 212; Interpolation `rows[8] == {16, 292, 352, 24}`; Resonance `rows[14]` -> `rows[15]`, same rect; window 548 (40 + 180 + 328). (R-CP-4)
+- [x] 2.25 Counts (~308, ~321): `5 + 16` rects inside the panel; left 9 + 2 headers/rows, right stays. (R-CP-4)
+- [x] 2.26 Re-derive the `withExtraRow` cases (~340-353): the left column is now the taller, so move the inserted Pitch row from index 8 to 9 and correct the comments. Expected values: Base 304 / 280, height 328; + Filter row 304 / 308, height 332 (right overtakes, +4); + Pitch row 332 / 280, height 356; + both 332 / 308, height 356 (the Filter row adds nothing); `roomy` padding 304 / 280, height 304 + 40 = 344. Retitle so it says the taller column drives the height. (R-CP-4)
+- [x] 2.27 `segmentIndex` and `valueText` for TransportMode: 0.4 -> 0 / `Manual`; 0.6 and 9 -> 1 / `Host`; NaN, +inf, -inf -> 0 / `Manual`. (R-CP-5)
 
 ### 2D RED confirmation
 
-- [ ] 2.28 Build `grains_tests` in Debug. Confirm RED for the right reason: compile errors citing the missing `HostTransport.h`, `Id::TransportMode` and `toTransportMode`, and the `kCount` asserts; nothing else fails to compile. Save the log under the scratchpad as evidence.
+- [x] 2.28 Build `grains_tests` in Debug. Confirm RED for the right reason: compile errors citing the missing `HostTransport.h`, `Id::TransportMode` and `toTransportMode`, and the `kCount` asserts; nothing else fails to compile. Save the log under the scratchpad as evidence.
 
 ## Phase 3: GREEN
 
 ### 3A Core
 
-- [ ] 3.1 Create `Source/core/include/grains/HostTransport.h` (R-TG-11): `enum class TransportMode : std::uint8_t { Manual, Host }` with a "never reorder" comment; `transport::hostControls(mode, hostInfoAvailable)` and `transport::effectivePlaying(mode, hostInfoAvailable, hostPlaying, userPlaying)`, both `constexpr bool ... noexcept`, JUCE-free, header-only (no core `CMakeLists.txt` change). Build and run `host_transport` in Debug: the 2A cases pass (the engine cases of 2.6-2.8 included).
-- [ ] 3.2 `Source/core/include/grains/ParamSpec.h` (R-PM-1, R-PM-3):
+- [x] 3.1 Create `Source/core/include/grains/HostTransport.h` (R-TG-11): `enum class TransportMode : std::uint8_t { Manual, Host }` with a "never reorder" comment; `transport::hostControls(mode, hostInfoAvailable)` and `transport::effectivePlaying(mode, hostInfoAvailable, hostPlaying, userPlaying)`, both `constexpr bool ... noexcept`, JUCE-free, header-only (no core `CMakeLists.txt` change). Build and run `host_transport` in Debug: the 2A cases pass (the engine cases of 2.6-2.8 included).
+- [x] 3.2 `Source/core/include/grains/ParamSpec.h` (R-PM-1, R-PM-3):
   - Include `HostTransport.h`. `Id`: append `TransportMode, // choice: Manual / Host; not an EngineParams field` (index 15, `kCount` 16).
   - `detail`: `kTransportModeVersionHint = 6`, `kTransportModeCount = 2`, `kTransportModeNames[] = {"Manual", "Host"}`, and a `static_assert` that Manual is 0 and Host is 1.
   - `kSpecs`, last row: `{"transportMode", "Transport", "", 0.0f, static_cast<float>(detail::kTransportModeCount - 1), 0.0f, 1.0f, false, detail::kTransportModeVersionHint, detail::kTransportModeCount, detail::kTransportModeNames}`.
   - `toTransportMode(float) noexcept` after `toInterpolationMode`, same body shape: non-finite -> Manual; `std::round(plain) == 1.0f` -> Host; else Manual.
   - `toEngineParams` does not read the slot; update its comment to say so.
-- [ ] 3.3 `Source/core/include/grains/ControlsLayout.h` (R-CP-1..3): `detail::kTransportModeSegments[] = {"Manual", "Host"}` and its `std::size` count; `kRows` index 5, after Timing Jitter: `{Id::TransportMode, Group::Grain, RowKind::Segmented, "Transport", detail::kTransportModeSegments, detail::kTransportModeSegmentCount}`.
-- [ ] 3.4 Do 3.2 and 3.3 in one GREEN step; do not build between them. Then build and run `param_spec|controls_layout` in Debug: all green. Existing tests pass; only the cases edited in phase 2 changed. REFACTOR: no duplication between `kTransportModeNames` and the segment labels beyond what the design states (separate on purpose: host strings vs panel labels); header stays JUCE-free; minimal includes (`<cmath>` is already used).
+- [x] 3.3 `Source/core/include/grains/ControlsLayout.h` (R-CP-1..3): `detail::kTransportModeSegments[] = {"Manual", "Host"}` and its `std::size` count; `kRows` index 5, after Timing Jitter: `{Id::TransportMode, Group::Grain, RowKind::Segmented, "Transport", detail::kTransportModeSegments, detail::kTransportModeSegmentCount}`.
+- [x] 3.4 Do 3.2 and 3.3 in one GREEN step; do not build between them. Then build and run `param_spec|controls_layout` in Debug: all green. Existing tests pass; only the cases edited in phase 2 changed. REFACTOR: no duplication between `kTransportModeNames` and the segment labels beyond what the design states (separate on purpose: host strings vs panel labels); header stays JUCE-free; minimal includes (`<cmath>` is already used).
 
 ### 3B Plugin (JUCE-only; compile-checked in 4.3, behaviour checked in phase 5)
 
-- [ ] 3.5 `Source/plugin/PluginProcessor.h` (R-PS-4, R-PS-6): add `std::atomic<bool> effectivePlaying_{false}, hostControl_{false};`. `isHostControlled()` returns `hostControl_` AND `toTransportMode` of the raw parameter is Host. `isPlaying()` returns `isHostControlled() ? effectivePlaying_ : playing_` (Manual keeps reading `playing_`). `setPlaying()` unchanged; update its comment and the one on `playing_` (the user's request, never written by the host).
-- [ ] 3.6 `Source/plugin/PluginProcessor.cpp` (R-PS-4, R-PS-7):
+- [x] 3.5 `Source/plugin/PluginProcessor.h` (R-PS-4, R-PS-6): add `std::atomic<bool> effectivePlaying_{false}, hostControl_{false};`. `isHostControlled()` returns `hostControl_` AND `toTransportMode` of the raw parameter is Host. `isPlaying()` returns `isHostControlled() ? effectivePlaying_ : playing_` (Manual keeps reading `playing_`). `setPlaying()` unchanged; update its comment and the one on `playing_` (the user's request, never written by the host).
+- [x] 3.6 `Source/plugin/PluginProcessor.cpp` (R-PS-4, R-PS-7):
   - `processBlock`: source adoption stays first and unchanged (`setSource`, `stopNow`, `playing_ = false`). Move the `plain[]` read above the transport block. `mode = toTransportMode(plain[Id::TransportMode])`. `hostInfo` and `hostPlaying` are set only when `mode == Host && wrapperType != wrapperType_Standalone` and `getPlayHead()` and `getPosition()` both exist (`getIsPlaying()`). `effective = transport::effectivePlaying(mode, hostInfo, hostPlaying, playing_.load(relaxed))`; then `engine_.setPlaying(effective)` on every block (never edges only: the gate is level-triggered and `stopNow`/`prepare` clear the target), `effectivePlaying_.store(effective, relaxed)`, `hostControl_.store(transport::hostControls(mode, hostInfo), relaxed)`.
   - `prepareToPlay`: `playing_ = false` stays unconditional; also store `effectivePlaying_ = false`.
   - `setStateInformation`: move the `playing_` store **above** `replaceState`, so a restore from Host to Manual cannot play a block from an old `playing_ = true`. `onLoadResult` keeps `playing_ = false` unconditional.
   - Manual mode never calls `getPlayHead()`. No allocation, lock or new state in the audio path.
-- [ ] 3.7 `Source/plugin/PluginEditor.cpp` (R-PS-6): in `syncTransport`, `const bool enabled = loaded && !proc_.isHostControlled();` and set `play_`/`stop_` enabled only on change (`isEnabled() != enabled`). The toggle lines stay (they mirror `isPlaying()` without notifying, at 10 Hz). `PluginEditor.h` and `ControlsPanel.cpp` are not edited; the window height follows `kLayout.height` (548).
-- [ ] 3.8 REFACTOR: comments say why (level-triggered gate, Standalone position never reports playing, reorder reason); no new includes beyond `HostTransport.h`; `Source/core` stays JUCE-free.
+- [x] 3.7 `Source/plugin/PluginEditor.cpp` (R-PS-6): in `syncTransport`, `const bool enabled = loaded && !proc_.isHostControlled();` and set `play_`/`stop_` enabled only on change (`isEnabled() != enabled`). The toggle lines stay (they mirror `isPlaying()` without notifying, at 10 Hz). `PluginEditor.h` and `ControlsPanel.cpp` are not edited; the window height follows `kLayout.height` (548).
+- [x] 3.8 REFACTOR: comments say why (level-triggered gate, Standalone position never reports playing, reorder reason); no new includes beyond `HostTransport.h`; `Source/core` stays JUCE-free.
 
 ## Phase 4: Verification (R-TG-11, R-PM-3, R-CP-9, R-PS-3)
 
-- [ ] 4.1 Debug, core tests, full `ctest` in `ht-build-debug`: all green. Record the count (baseline plus new cases) and compare with 1.1.
-- [ ] 4.2 Release, core tests, full `ctest` in `ht-build-release`: all green; same count. (Includes `test_engine_realtime.cpp`: zero allocations.)
-- [ ] 4.3 Plugin Release build in `ht-build-plugin` (out of tree), `-DGRAINS_BUILD_PLUGIN=ON -DGRAINS_JUCE_DIR=H:/Proyectos/Juce/Projucer`, targets `GrainsPlugin_Standalone` and `GrainsPlugin_VST3`: builds clean, no new warnings. This is the only automated check of 3.5-3.7.
-- [ ] 4.4 Audits:
+- [x] 4.1 Debug, core tests, full `ctest` in `ht-build-debug`: all green. Record the count (baseline plus new cases) and compare with 1.1.
+- [x] 4.2 Release, core tests, full `ctest` in `ht-build-release`: all green; same count. (Includes `test_engine_realtime.cpp`: zero allocations.)
+- [x] 4.3 Plugin Release build in `ht-build-plugin` (out of tree), `-DGRAINS_BUILD_PLUGIN=ON -DGRAINS_JUCE_DIR=H:/Proyectos/Juce/Projucer`, targets `GrainsPlugin_Standalone` and `GrainsPlugin_VST3`: builds clean, no new warnings. This is the only automated check of 3.5-3.7.
+- [x] 4.4 Audits:
   - `rg "Approx\(" tests/test_host_transport.cpp tests/test_param_spec.cpp tests/test_controls_layout.cpp`: no `Approx` in `test_host_transport.cpp`; every hit elsewhere has `.epsilon(0)` before `.margin(` or uses `WithinAbs`.
   - `rg "#include <juce" Source/core`: no hit.
   - `git diff --stat 443efe4..HEAD -- Source/core Source/plugin` lists only `HostTransport.h`, `ParamSpec.h`, `ControlsLayout.h`, `PluginProcessor.{h,cpp}` and `PluginEditor.cpp`: `GranularEngine*`, `TransportGate*`, `EngineParams.h`, `Interpolator.h`, `WaveformView.*` and `ControlsPanel.cpp` are untouched. `ParamSpec.h` changes only add the entry, names, include and mapper (plus the comment).
-- [ ] 4.5 Confirm "default output is bit-identical" (R-CP-9, proposal success criterion): the Manual-equals-direct-flag case (2.6) and the existing default-mapping test pass.
+- [x] 4.5 Confirm "default output is bit-identical" (R-CP-9, proposal success criterion): the Manual-equals-direct-flag case (2.6) and the existing default-mapping test pass.
 
 ## Phase 5: Manual verification (Standalone, then a DAW) — for the user
 
