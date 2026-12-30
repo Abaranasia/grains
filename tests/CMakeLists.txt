@@ -61,6 +61,7 @@ add_executable(grains_tests
   test_grain_display_model.cpp
   test_transport_gate.cpp
   test_engine_transport.cpp
+  test_host_transport.cpp
   test_state_variable_filter.cpp
   test_output_filter.cpp
   test_engine_filter.cpp

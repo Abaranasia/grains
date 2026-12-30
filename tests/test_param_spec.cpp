@@ -15,21 +15,23 @@ using namespace grains;
 using Catch::Matchers::WithinAbs;
 namespace pm = grains::params;
 
-TEST_CASE("param spec: fifteen stable, unique, ordered ids, interpolation last", "[param]")
+TEST_CASE("param spec: sixteen stable, unique, ordered ids, transportMode last", "[param]")
 {
-    static_assert(pm::kCount == 15);
-    CHECK(pm::kSpecs.size() == 15);
+    static_assert(pm::kCount == 16);
+    CHECK(pm::kSpecs.size() == 16);
     static_assert(static_cast<int>(pm::Id::Scan) == 9);
     static_assert(static_cast<int>(pm::Id::ScanEdge) == 10);
     static_assert(static_cast<int>(pm::Id::FilterType) == 11);
     static_assert(static_cast<int>(pm::Id::FilterCutoff) == 12);
     static_assert(static_cast<int>(pm::Id::FilterResonance) == 13);
     static_assert(static_cast<int>(pm::Id::Interpolation) == 14);
+    static_assert(static_cast<int>(pm::Id::TransportMode) == 15);
 
     const char* const expected[pm::kCount] = {"grainSize", "density",     "position",
                                               "positionJitter", "pitch", "pitchJitter",
                                               "timingJitter", "panSpread", "gain", "scan", "scanEdge",
-                                              "filterType", "filterCutoff", "filterResonance", "interpolation"};
+                                              "filterType", "filterCutoff", "filterResonance", "interpolation",
+                                              "transportMode"};
     for (int i = 0; i < pm::kCount; ++i) {
         INFO("index " << i);
         CHECK(std::string(pm::kSpecs[static_cast<std::size_t>(i)].id) == expected[i]);
@@ -101,6 +103,9 @@ TEST_CASE("param spec: table defaults equal EngineParams{}", "[param]")
     CHECK(d(pm::Id::FilterResonance) == e.filterResonance);
     CHECK(d(pm::Id::Interpolation) == static_cast<float>(static_cast<int>(e.interpolation)));
     CHECK(e.interpolation == InterpolationMode::Linear);
+    // transportMode is not an engine field: its default is index 0 and maps to Manual.
+    CHECK(d(pm::Id::TransportMode) == 0.0f);
+    CHECK(pm::toTransportMode(d(pm::Id::TransportMode)) == TransportMode::Manual);
 }
 
 // R-PM-1 "Existing IDs and order unchanged": the first ten entries keep their release identity.
@@ -140,12 +145,27 @@ TEST_CASE("param spec: first fourteen ids, order and hints unchanged", "[param]"
     }
 }
 
-// R-PM-1 "Version hint": the hint-1 parameters are the original nine; interpolation carries 5.
-TEST_CASE("param spec: versionHint is 5 and the hint-1 loop excludes the new ids", "[param]")
+// R-PM-1 "Existing IDs and order unchanged": the first fifteen entries keep their identity and version hints.
+TEST_CASE("param spec: first fifteen ids, order and hints unchanged", "[param]")
+{
+    const char* const released[15] = {"grainSize", "density", "position", "positionJitter", "pitch",
+                                      "pitchJitter", "timingJitter", "panSpread", "gain", "scan",
+                                      "scanEdge", "filterType", "filterCutoff", "filterResonance", "interpolation"};
+    const int hints[15] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 4, 4, 4, 5};
+    for (std::size_t i = 0; i < 15; ++i) {
+        INFO("index " << i);
+        CHECK(std::string(pm::kSpecs[i].id) == released[i]);
+        CHECK(pm::kSpecs[i].versionHint == hints[i]);
+    }
+}
+
+// R-PM-1 "Version hint": the hint-1 parameters are the original nine; transportMode carries 6.
+TEST_CASE("param spec: versionHint is 6 and the hint-1 loop excludes the new ids", "[param]")
 {
     int maxHint = 0;
     for (std::size_t i = 0; i < pm::kSpecs.size(); ++i) maxHint = std::max(maxHint, pm::kSpecs[i].versionHint);
-    CHECK(maxHint == 5);
+    CHECK(maxHint == 6);
+    CHECK(pm::kSpecs[static_cast<std::size_t>(pm::Id::TransportMode)].versionHint == 6);
     CHECK(pm::kSpecs[static_cast<std::size_t>(pm::Id::Interpolation)].versionHint == 5);
     for (std::size_t i = 0; i < 9; ++i) {
         INFO(pm::kSpecs[i].id);
@@ -259,6 +279,27 @@ TEST_CASE("param spec: interpolation is a two-way choice", "[param]")
     CHECK(e.versionHint == 5);
     CHECK(static_cast<int>(InterpolationMode::Linear) == 0);
     CHECK(static_cast<int>(InterpolationMode::Hermite) == 1);
+}
+
+// R-PM-1 "Transport mode is an appended two-way choice"; R-PS-3 host strings.
+TEST_CASE("param spec: transportMode is a two-way choice", "[param]")
+{
+    const auto& e = pm::kSpecs[static_cast<std::size_t>(pm::Id::TransportMode)];
+    CHECK(std::string(e.id) == "transportMode");
+    CHECK(std::string(e.name) == "Transport");
+    CHECK(std::string(e.unit).empty());
+    CHECK(e.choices == 2);
+    REQUIRE(e.choiceNames != nullptr);
+    CHECK(std::string(e.choiceNames[0]) == "Manual");
+    CHECK(std::string(e.choiceNames[1]) == "Host");
+    CHECK(e.min == 0.0f);
+    CHECK(e.max == 1.0f);
+    CHECK(e.def == 0.0f);
+    CHECK(e.skew == 1.0f);
+    CHECK_FALSE(e.symmetric);
+    CHECK(e.versionHint == 6);
+    CHECK(static_cast<int>(TransportMode::Manual) == 0);
+    CHECK(static_cast<int>(TransportMode::Host) == 1);
 }
 
 // A choice snaps to the nearest index when a normalised value arrives (host or JUCE round trip).
@@ -431,7 +472,7 @@ TEST_CASE("param map: defaults give EngineParams{}", "[param]")
 
 TEST_CASE("param map: each slot routes to its own field", "[param]")
 {
-    const Plain p{50.0f, 100.0f, 0.1f, 0.2f, 7.0f, 3.0f, 0.3f, 0.4f, 1.5f, -0.6f, 1.0f, 2.0f, 440.0f, 0.65f, 1.0f};
+    const Plain p{50.0f, 100.0f, 0.1f, 0.2f, 7.0f, 3.0f, 0.3f, 0.4f, 1.5f, -0.6f, 1.0f, 2.0f, 440.0f, 0.65f, 1.0f, 1.0f};
     const EngineParams e = pm::toEngineParams(p);
     CHECK(e.grainSizeMs == 50.0f);
     CHECK(e.density == 100.0f);
@@ -528,6 +569,46 @@ TEST_CASE("param map: interpolation index mapping", "[param]")
         expected.interpolation = c.out;
         checkSame(e, expected);
     }
+}
+
+// R-PM-3 "Transport mode index mapping": rounded to the nearest index; anything but 1 is Manual.
+TEST_CASE("param map: transportMode index mapping", "[param]")
+{
+    struct Case {
+        float in;
+        TransportMode out;
+    };
+    const Case cases[] = {{0.0f, TransportMode::Manual},   {0.4f, TransportMode::Manual},
+                          {-0.4f, TransportMode::Manual},  {0.6f, TransportMode::Host},
+                          {1.0f, TransportMode::Host},     {1.4f, TransportMode::Host},
+                          {1.6f, TransportMode::Manual},   {2.0f, TransportMode::Manual},
+                          {-1.0f, TransportMode::Manual},  {1.0e9f, TransportMode::Manual},
+                          {kInf, TransportMode::Manual},   {-kInf, TransportMode::Manual},
+                          {kNaN, TransportMode::Manual}};
+    for (const Case& c : cases) {
+        INFO("in=" << c.in);
+        CHECK(pm::toTransportMode(c.in) == c.out);
+    }
+    static_assert(noexcept(pm::toTransportMode(0.0f)));
+}
+
+// R-PM-3 "Transport slot is not an engine field": it never changes the engine parameters.
+TEST_CASE("param map: the transport slot is not an engine field", "[param]")
+{
+    for (const float v : {0.0f, 1.0f, 0.6f, 9.0f, kNaN}) {
+        INFO("slot value " << v);
+        Plain p = defaults();
+        p[static_cast<std::size_t>(pm::Id::TransportMode)] = v;
+        checkSame(pm::toEngineParams(p), pm::toEngineParams(defaults()));
+    }
+    // Non-default values in the other slots still route, with the transport slot at either value.
+    Plain a = defaults();
+    Plain b = defaults();
+    a[static_cast<std::size_t>(pm::Id::Gain)] = b[static_cast<std::size_t>(pm::Id::Gain)] = 1.5f;
+    a[static_cast<std::size_t>(pm::Id::TransportMode)] = 0.0f;
+    b[static_cast<std::size_t>(pm::Id::TransportMode)] = 1.0f;
+    checkSame(pm::toEngineParams(a), pm::toEngineParams(b));
+    CHECK(pm::toEngineParams(a).gain == 1.5f);
 }
 
 // R-PM-3 "Cutoff and resonance sanitising": non-finite means the default, finite clamps into range.

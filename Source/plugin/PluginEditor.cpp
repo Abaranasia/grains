@@ -62,8 +62,10 @@ void GrainsEditor::syncTransport()
 {
     const bool loaded = proc_.waveform().hasSample;
     const bool playing = loaded && proc_.isPlaying();
-    if (play_.isEnabled() != loaded) play_.setEnabled(loaded);
-    if (stop_.isEnabled() != loaded) stop_.setEnabled(loaded);
+    // The buttons are the user's request: under host control the host owns Play/Stop, so they only mirror it.
+    const bool enabled = loaded && !proc_.isHostControlled();
+    if (play_.isEnabled() != enabled) play_.setEnabled(enabled);
+    if (stop_.isEnabled() != enabled) stop_.setEnabled(enabled);
     if (play_.getToggleState() != playing) play_.setToggleState(playing, juce::dontSendNotification);
     if (stop_.getToggleState() == playing) stop_.setToggleState(!playing, juce::dontSendNotification);
 }

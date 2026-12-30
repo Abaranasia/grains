@@ -57,7 +57,7 @@ int rowsInColumn(c::Column col)
 // R-CP-1
 TEST_CASE("every params::Id appears exactly once in kRows", "[controls_layout]")
 {
-    CHECK(c::kRows.size() == 15);
+    CHECK(c::kRows.size() == 16);
     CHECK(c::kRows.size() == static_cast<std::size_t>(p::kCount));
     std::array<int, p::kCount> seen{};
     for (const auto& r : c::kRows) ++seen[idx(r.id)];
@@ -74,9 +74,9 @@ TEST_CASE("isComplete fails on a duplicate, a missing id and an extra row", "[co
     dup[1].id = dup[0].id;
     CHECK_FALSE(c::isComplete(dup));
 
-    CHECK_FALSE(c::isComplete(resized<14>())); // a row removed: the last id is missing
-    CHECK_FALSE(c::isComplete(resized<16>())); // an extra row: the id of row 0 twice
-    CHECK(c::isComplete(resized<15>()));       // control: the unmodified table passes
+    CHECK_FALSE(c::isComplete(resized<15>())); // a row removed: the last id is missing
+    CHECK_FALSE(c::isComplete(resized<17>())); // an extra row: the id of row 0 twice
+    CHECK(c::isComplete(resized<16>()));       // control: the unmodified table passes
 }
 
 // R-CP-2
@@ -84,10 +84,12 @@ TEST_CASE("kRows order, group and column match Layout B", "[controls_layout]")
 {
     using I = p::Id;
     using G = c::Group;
-    CHECK(idsOf(G::Grain) == std::vector<I>{I::GrainSize, I::Density, I::Position, I::PositionJitter, I::TimingJitter});
+    CHECK(idsOf(G::Grain) ==
+          std::vector<I>{I::GrainSize, I::Density, I::Position, I::PositionJitter, I::TimingJitter, I::TransportMode});
+    CHECK(c::kRows[5].id == I::TransportMode); // last in Grain, directly after Timing Jitter
     CHECK(idsOf(G::Pitch) == std::vector<I>{I::Pitch, I::PitchJitter, I::Interpolation});
-    CHECK(c::kRows[7].id == I::Interpolation); // directly after Pitch Jitter
-    CHECK(c::kRows[6].id == I::PitchJitter);
+    CHECK(c::kRows[8].id == I::Interpolation); // directly after Pitch Jitter
+    CHECK(c::kRows[7].id == I::PitchJitter);
     CHECK(idsOf(G::Scan) == std::vector<I>{I::Scan, I::ScanEdge});
     CHECK(idsOf(G::Space) == std::vector<I>{I::PanSpread, I::Gain});
     CHECK(idsOf(G::Filter) == std::vector<I>{I::FilterType, I::FilterCutoff, I::FilterResonance});
@@ -98,7 +100,7 @@ TEST_CASE("kRows order, group and column match Layout B", "[controls_layout]")
     CHECK(c::kGroups[static_cast<std::size_t>(G::Space)].column == c::Column::Right);
     CHECK(c::kGroups[static_cast<std::size_t>(G::Filter)].column == c::Column::Right);
 
-    CHECK(rowsInColumn(c::Column::Left) == 8);
+    CHECK(rowsInColumn(c::Column::Left) == 9);
     CHECK(rowsInColumn(c::Column::Right) == 7);
     CHECK(c::groupsOrdered(c::kRows));
     CHECK(std::string(c::kGroups[static_cast<std::size_t>(G::Space)].title) == "Space and out");
@@ -111,26 +113,28 @@ TEST_CASE("groupsOrdered fails when a group's rows are not contiguous or sit in 
     CHECK_FALSE(c::groupsOrdered(split));
 
     auto swapped = c::kRows; // a Right-column row before the Left column rows
-    std::swap(swapped[0], swapped[14]);
+    std::swap(swapped[0], swapped[15]);
     CHECK_FALSE(c::groupsOrdered(swapped));
 
-    auto reversed = c::kRows; // groups out of order: Pitch rows before the Grain rows
-    std::swap(reversed[0], reversed[5]);
+    auto reversed = c::kRows; // groups out of order: Pitch rows before the Grain rows (row 6 is the first Pitch row)
+    std::swap(reversed[0], reversed[6]);
     CHECK_FALSE(c::groupsOrdered(reversed));
     CHECK(c::groupsOrdered(c::kRows)); // control
 }
 
 // R-CP-3
-TEST_CASE("interpolation, scanEdge and filterType are Segmented, the other 12 are Fader", "[controls_layout]")
+TEST_CASE("transportMode, interpolation, scanEdge and filterType are Segmented, the other 12 are Fader",
+          "[controls_layout]")
 {
     int segmented = 0;
     int faders = 0;
     for (const auto& r : c::kRows) {
-        const bool choice = r.id == p::Id::Interpolation || r.id == p::Id::ScanEdge || r.id == p::Id::FilterType;
+        const bool choice = r.id == p::Id::TransportMode || r.id == p::Id::Interpolation ||
+                            r.id == p::Id::ScanEdge || r.id == p::Id::FilterType;
         CHECK((r.kind == c::RowKind::Segmented) == choice);
         (r.kind == c::RowKind::Segmented ? segmented : faders)++;
     }
-    CHECK(segmented == 3);
+    CHECK(segmented == 4);
     CHECK(faders == 12);
     CHECK(c::kindsMatch(c::kRows));
 }
@@ -156,9 +160,10 @@ TEST_CASE("kindsMatch fails when a choice spec is a Fader or a continuous spec i
 
 TEST_CASE("row labels are present, short and in the specified order", "[controls_layout]")
 {
-    const std::array<std::string_view, 15> expected{"Grain Size", "Density",   "Position", "Position Jitter", "Timing Jitter",
-                                                    "Pitch",      "Pitch Jitter", "Interpolation", "Scan", "Scan Edge",
-                                                    "Pan Spread", "Gain",       "Type",      "Cutoff",   "Resonance"};
+    const std::array<std::string_view, 16> expected{"Grain Size", "Density",   "Position", "Position Jitter", "Timing Jitter",
+                                                    "Transport",  "Pitch",     "Pitch Jitter", "Interpolation", "Scan",
+                                                    "Scan Edge",  "Pan Spread", "Gain",      "Type",     "Cutoff",
+                                                    "Resonance"};
     for (std::size_t i = 0; i < expected.size(); ++i) {
         INFO("row " << i);
         CHECK(label(c::kRows[i]) == expected[i]);
@@ -167,20 +172,28 @@ TEST_CASE("row labels are present, short and in the specified order", "[controls
     }
 }
 
-TEST_CASE("segment labels are Wrap/Ping-pong, Off/Low/High/Band and Linear/Hermite; segmentCount equals Spec::choices",
+TEST_CASE("segment labels are Wrap/Ping-pong, Off/Low/High/Band, Linear/Hermite and Manual/Host; segmentCount equals "
+          "Spec::choices",
           "[controls_layout]")
 {
     const c::Row* scanEdge = nullptr;
     const c::Row* filterType = nullptr;
     const c::Row* interpolation = nullptr;
+    const c::Row* transport = nullptr;
     for (const auto& r : c::kRows) {
         if (r.id == p::Id::ScanEdge) scanEdge = &r;
         if (r.id == p::Id::FilterType) filterType = &r;
         if (r.id == p::Id::Interpolation) interpolation = &r;
+        if (r.id == p::Id::TransportMode) transport = &r;
     }
     REQUIRE(scanEdge != nullptr);
     REQUIRE(filterType != nullptr);
     REQUIRE(interpolation != nullptr);
+    REQUIRE(transport != nullptr);
+    CHECK(transport->segmentCount == p::kSpecs[idx(p::Id::TransportMode)].choices);
+    REQUIRE(transport->segmentCount == 2);
+    CHECK(std::string(transport->segments[0]) == "Manual");
+    CHECK(std::string(transport->segments[1]) == "Host");
     CHECK(interpolation->segmentCount == p::kSpecs[idx(p::Id::Interpolation)].choices);
     REQUIRE(interpolation->segmentCount == 2);
     CHECK(std::string(interpolation->segments[0]) == "Linear");
@@ -280,7 +293,7 @@ TEST_CASE("computeLayout is deterministic: the same input twice gives identical 
     CHECK(c::computeLayout(c::kRows, 760).rows == c::kLayout.rows); // the compile-time layout is the same result
 }
 
-TEST_CASE("stack heights: left 276, right 280, panel height 304", "[controls_layout]")
+TEST_CASE("stack heights: left 304, right 280, panel height 328", "[controls_layout]")
 {
     const auto& l = c::kLayout;
     const auto bottom = [&](c::Column col) {
@@ -288,16 +301,17 @@ TEST_CASE("stack heights: left 276, right 280, panel height 304", "[controls_lay
         for (const auto& r : columnRects(l, col)) b = std::max(b, r.y + r.h);
         return b;
     };
-    CHECK(bottom(c::Column::Left) == 12 + 276);
+    CHECK(bottom(c::Column::Left) == 12 + 304);
     CHECK(bottom(c::Column::Right) == 12 + 280);
-    CHECK(l.height == 304);
+    CHECK(l.height == 328);
 
     CHECK(l.rows[0] == c::Rect{16, 36, 352, 24});                                         // Grain Size, under its header
     CHECK(l.rows[4] == c::Rect{16, 148, 352, 24});                                        // Timing Jitter, 4 rows of 28
-    CHECK(l.headers[static_cast<std::size_t>(c::Group::Pitch)] == c::Rect{16, 184, 352, 24}); // 12 + 160 + 12
+    CHECK(l.rows[5] == c::Rect{16, 176, 352, 24});                                        // Transport, the last Grain row
+    CHECK(l.headers[static_cast<std::size_t>(c::Group::Pitch)] == c::Rect{16, 212, 352, 24}); // 12 + 188 + 12
     CHECK(l.headers[static_cast<std::size_t>(c::Group::Filter)] == c::Rect{392, 188, 352, 24});
-    CHECK(l.rows[7] == c::Rect{16, 264, 352, 24});  // Interpolation, under Pitch Jitter: 184 + 24 + 2 * 28
-    CHECK(l.rows[14] == c::Rect{392, 268, 352, 24}); // Resonance, the last row: 188 + 24 + 2 * 28
+    CHECK(l.rows[8] == c::Rect{16, 292, 352, 24});  // Interpolation, under Pitch Jitter: 212 + 24 + 2 * 28
+    CHECK(l.rows[15] == c::Rect{392, 268, 352, 24}); // Resonance, the last row: 188 + 24 + 2 * 28
 }
 
 TEST_CASE("no two rows or headers overlap and all rects stay inside the panel", "[controls_layout]")
@@ -305,7 +319,7 @@ TEST_CASE("no two rows or headers overlap and all rects stay inside the panel", 
     const auto& l = c::kLayout;
     std::vector<c::Rect> all(l.headers.begin(), l.headers.end());
     all.insert(all.end(), l.rows.begin(), l.rows.end());
-    REQUIRE(all.size() == 5 + 15);
+    REQUIRE(all.size() == 5 + 16);
     int overlaps = 0;
     int outside = 0;
     for (std::size_t i = 0; i < all.size(); ++i) {
@@ -318,7 +332,7 @@ TEST_CASE("no two rows or headers overlap and all rects stay inside the panel", 
 
     for (const auto col : {c::Column::Left, c::Column::Right}) {
         const auto rects = columnRects(l, col);
-        REQUIRE(rects.size() == (col == c::Column::Left ? 8u + 2u : 7u + 3u)); // the rows plus the group headers
+        REQUIRE(rects.size() == (col == c::Column::Left ? 9u + 2u : 7u + 3u)); // the rows plus the group headers
         for (std::size_t i = 1; i < rects.size(); ++i) CHECK(rects[i].y >= rects[i - 1].y + rects[i - 1].h);
     }
 }
@@ -337,20 +351,21 @@ TEST_CASE("the taller column drives the panel height", "[controls_layout]")
         return std::array<int, 3>{left, right, layout.height};
     };
 
-    CHECK(stackBottoms(c::kRows) == std::array<int, 3>{12 + 276, 12 + 280, 304});
+    // The left column (304) is the taller of the two, so it drives the height; the right one (280) has slack.
+    CHECK(stackBottoms(c::kRows) == std::array<int, 3>{12 + 304, 12 + 280, 328});
 
-    const auto filterRow = withExtraRow(c::kRows, p::kCount, c::Group::Filter); // right grows by 28
-    CHECK(stackBottoms(filterRow) == std::array<int, 3>{12 + 276, 12 + 308, 332});
+    const auto filterRow = withExtraRow(c::kRows, p::kCount, c::Group::Filter); // right grows by 28 and overtakes (+4)
+    CHECK(stackBottoms(filterRow) == std::array<int, 3>{12 + 304, 12 + 308, 332});
 
-    const auto pitchRow = withExtraRow(c::kRows, 8, c::Group::Pitch); // left grows by 28 and becomes the taller
-    CHECK(stackBottoms(pitchRow) == std::array<int, 3>{12 + 304, 12 + 280, 328});
+    const auto pitchRow = withExtraRow(c::kRows, 9, c::Group::Pitch); // left grows by 28 and drives the height
+    CHECK(stackBottoms(pitchRow) == std::array<int, 3>{12 + 332, 12 + 280, 356});
 
-    const auto both = withExtraRow(filterRow, 8, c::Group::Pitch); // the shorter column adds nothing
-    CHECK(stackBottoms(both) == std::array<int, 3>{12 + 304, 12 + 308, 332});
+    const auto both = withExtraRow(filterRow, 9, c::Group::Pitch); // the Filter row adds nothing: left is still taller
+    CHECK(stackBottoms(both) == std::array<int, 3>{12 + 332, 12 + 308, 356});
 
     c::Metrics roomy;
     roomy.paddingY = 20; // the padding comes from Metrics, not from a constant
-    CHECK(c::computeLayout(c::kRows, c::kPanelWidth, roomy).height == 280 + 40);
+    CHECK(c::computeLayout(c::kRows, c::kPanelWidth, roomy).height == 304 + 40);
 }
 
 TEST_CASE("splitRow: fader 182 control, label 92, value 62, gaps 8; segmented 252 control, no value column",
@@ -529,7 +544,11 @@ TEST_CASE("segmentIndex rounds and clamps and non-finite gives the default", "[c
     CHECK(seg(p::Id::Interpolation, -1.0f) == 0);
     CHECK(seg(p::Id::Interpolation, 9.0f) == 1); // the last segment
 
-    for (const auto id : {p::Id::ScanEdge, p::Id::FilterType, p::Id::Interpolation}) {
+    CHECK(seg(p::Id::TransportMode, 0.4f) == 0);
+    CHECK(seg(p::Id::TransportMode, 0.6f) == 1);
+    CHECK(seg(p::Id::TransportMode, 9.0f) == 1); // the last segment
+
+    for (const auto id : {p::Id::ScanEdge, p::Id::FilterType, p::Id::Interpolation, p::Id::TransportMode}) {
         const auto& s = p::kSpecs[idx(id)];
         for (const float bad : {kNaN, kInf, -kInf}) CHECK(c::segmentIndex(s, bad) == static_cast<int>(s.def));
     }
@@ -553,6 +572,10 @@ TEST_CASE("valueText gives the short label for choice rows and formatValue other
     CHECK(c::valueText(p::Id::Interpolation, -1.0f) == "Linear");
     CHECK(c::valueText(p::Id::Interpolation, 9.0f) == "Hermite");
     for (const float bad : {kNaN, kInf, -kInf}) CHECK(c::valueText(p::Id::Interpolation, bad) == "Linear");
+    CHECK(c::valueText(p::Id::TransportMode, 0.4f) == "Manual");
+    CHECK(c::valueText(p::Id::TransportMode, 0.6f) == "Host");
+    CHECK(c::valueText(p::Id::TransportMode, 9.0f) == "Host");
+    for (const float bad : {kNaN, kInf, -kInf}) CHECK(c::valueText(p::Id::TransportMode, bad) == "Manual");
 
     CHECK(c::valueText(p::Id::FilterCutoff, 999.6f) == "1.00 kHz");
     CHECK(c::valueText(p::Id::Pitch, -12.5f) == "-12.50 st");
