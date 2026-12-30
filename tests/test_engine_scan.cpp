@@ -1317,7 +1317,7 @@ TEST_CASE("wrap-jitter: extremes are finite and bounded in Wrap", "[scan][wrapji
 {
     const SampleBuffer src(noise(kFrames, 7), noise(kFrames, 8), kSr);
     int combos = 0;
-    for (const std::int64_t advance : {std::int64_t{0}, 48000LL * 7LL, 48000LL * 7LL + 12345LL})
+    for (const std::int64_t advance : {std::int64_t{0}, std::int64_t{48000} * 7, std::int64_t{48000} * 7 + 12345})
         for (const float scan : {-1.0f, 1.0f})
             for (const float position : {-1.0f, 0.0f, 1.0f, 2.0f})
                 for (const float sizeMs : {1.0f, 1000.0f}) {
