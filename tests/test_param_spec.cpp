@@ -15,20 +15,21 @@ using namespace grains;
 using Catch::Matchers::WithinAbs;
 namespace pm = grains::params;
 
-TEST_CASE("param spec: fourteen stable, unique, ordered ids, filter rows last", "[param]")
+TEST_CASE("param spec: fifteen stable, unique, ordered ids, interpolation last", "[param]")
 {
-    static_assert(pm::kCount == 14);
-    CHECK(pm::kSpecs.size() == 14);
+    static_assert(pm::kCount == 15);
+    CHECK(pm::kSpecs.size() == 15);
     static_assert(static_cast<int>(pm::Id::Scan) == 9);
     static_assert(static_cast<int>(pm::Id::ScanEdge) == 10);
     static_assert(static_cast<int>(pm::Id::FilterType) == 11);
     static_assert(static_cast<int>(pm::Id::FilterCutoff) == 12);
     static_assert(static_cast<int>(pm::Id::FilterResonance) == 13);
+    static_assert(static_cast<int>(pm::Id::Interpolation) == 14);
 
     const char* const expected[pm::kCount] = {"grainSize", "density",     "position",
                                               "positionJitter", "pitch", "pitchJitter",
                                               "timingJitter", "panSpread", "gain", "scan", "scanEdge",
-                                              "filterType", "filterCutoff", "filterResonance"};
+                                              "filterType", "filterCutoff", "filterResonance", "interpolation"};
     for (int i = 0; i < pm::kCount; ++i) {
         INFO("index " << i);
         CHECK(std::string(pm::kSpecs[static_cast<std::size_t>(i)].id) == expected[i]);
@@ -98,6 +99,8 @@ TEST_CASE("param spec: table defaults equal EngineParams{}", "[param]")
     CHECK(d(pm::Id::FilterType) == static_cast<float>(static_cast<int>(e.filterType)));
     CHECK(d(pm::Id::FilterCutoff) == e.filterCutoffHz);
     CHECK(d(pm::Id::FilterResonance) == e.filterResonance);
+    CHECK(d(pm::Id::Interpolation) == static_cast<float>(static_cast<int>(e.interpolation)));
+    CHECK(e.interpolation == InterpolationMode::Linear);
 }
 
 // R-PM-1 "Existing IDs and order unchanged": the first ten entries keep their release identity.
@@ -123,12 +126,27 @@ TEST_CASE("param spec: first eleven ids and order unchanged", "[param]")
     }
 }
 
-// R-PM-1 "Version hint": the hint-1 parameters are the original nine; the filter ids carry 4.
-TEST_CASE("param spec: versionHint is 4 and the hint-1 loop excludes the new ids", "[param]")
+// R-PM-1 "Existing IDs and order unchanged": the first fourteen entries keep their identity and version hints.
+TEST_CASE("param spec: first fourteen ids, order and hints unchanged", "[param]")
+{
+    const char* const released[14] = {"grainSize", "density", "position", "positionJitter", "pitch",
+                                      "pitchJitter", "timingJitter", "panSpread", "gain", "scan",
+                                      "scanEdge", "filterType", "filterCutoff", "filterResonance"};
+    const int hints[14] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 4, 4, 4};
+    for (std::size_t i = 0; i < 14; ++i) {
+        INFO("index " << i);
+        CHECK(std::string(pm::kSpecs[i].id) == released[i]);
+        CHECK(pm::kSpecs[i].versionHint == hints[i]);
+    }
+}
+
+// R-PM-1 "Version hint": the hint-1 parameters are the original nine; interpolation carries 5.
+TEST_CASE("param spec: versionHint is 5 and the hint-1 loop excludes the new ids", "[param]")
 {
     int maxHint = 0;
     for (std::size_t i = 0; i < pm::kSpecs.size(); ++i) maxHint = std::max(maxHint, pm::kSpecs[i].versionHint);
-    CHECK(maxHint == 4);
+    CHECK(maxHint == 5);
+    CHECK(pm::kSpecs[static_cast<std::size_t>(pm::Id::Interpolation)].versionHint == 5);
     for (std::size_t i = 0; i < 9; ++i) {
         INFO(pm::kSpecs[i].id);
         CHECK(pm::kSpecs[i].versionHint == 1);
@@ -220,6 +238,27 @@ TEST_CASE("param spec: scanEdge is a two-way choice", "[param]")
     CHECK(e.versionHint == 3);
     CHECK(e.choices == kScanEdgeCount);
     for (std::size_t i = 0; i < 10; ++i) CHECK(pm::kSpecs[i].choiceNames == nullptr);
+}
+
+// R-PM-1 "Interpolation is an appended two-way choice"; R-PS-3 host strings.
+TEST_CASE("param spec: interpolation is a two-way choice", "[param]")
+{
+    const auto& e = pm::kSpecs[static_cast<std::size_t>(pm::Id::Interpolation)];
+    CHECK(std::string(e.id) == "interpolation");
+    CHECK(std::string(e.name) == "Interpolation");
+    CHECK(e.choices == 2);
+    REQUIRE(e.choiceNames != nullptr);
+    CHECK(std::string(e.choiceNames[0]) == "Linear");
+    CHECK(std::string(e.choiceNames[1]) == "Hermite");
+    CHECK(e.min == 0.0f);
+    CHECK(e.max == 1.0f);
+    CHECK(e.def == 0.0f);
+    CHECK(e.def == static_cast<float>(static_cast<int>(EngineParams{}.interpolation)));
+    CHECK(e.skew == 1.0f);
+    CHECK_FALSE(e.symmetric);
+    CHECK(e.versionHint == 5);
+    CHECK(static_cast<int>(InterpolationMode::Linear) == 0);
+    CHECK(static_cast<int>(InterpolationMode::Hermite) == 1);
 }
 
 // A choice snaps to the nearest index when a normalised value arrives (host or JUCE round trip).
@@ -381,6 +420,7 @@ void checkSame(const EngineParams& a, const EngineParams& b)
     CHECK(a.filterType == b.filterType);
     CHECK(a.filterCutoffHz == b.filterCutoffHz);
     CHECK(a.filterResonance == b.filterResonance);
+    CHECK(a.interpolation == b.interpolation);
 }
 } // namespace
 
@@ -391,7 +431,7 @@ TEST_CASE("param map: defaults give EngineParams{}", "[param]")
 
 TEST_CASE("param map: each slot routes to its own field", "[param]")
 {
-    const Plain p{50.0f, 100.0f, 0.1f, 0.2f, 7.0f, 3.0f, 0.3f, 0.4f, 1.5f, -0.6f, 1.0f, 2.0f, 440.0f, 0.65f};
+    const Plain p{50.0f, 100.0f, 0.1f, 0.2f, 7.0f, 3.0f, 0.3f, 0.4f, 1.5f, -0.6f, 1.0f, 2.0f, 440.0f, 0.65f, 1.0f};
     const EngineParams e = pm::toEngineParams(p);
     CHECK(e.grainSizeMs == 50.0f);
     CHECK(e.density == 100.0f);
@@ -407,6 +447,7 @@ TEST_CASE("param map: each slot routes to its own field", "[param]")
     CHECK(e.filterType == FilterType::Highpass);
     CHECK_THAT(static_cast<double>(e.filterCutoffHz), WithinAbs(440.0, 1e-6));
     CHECK_THAT(static_cast<double>(e.filterResonance), WithinAbs(0.65, 1e-6));
+    CHECK(e.interpolation == InterpolationMode::Hermite);
 }
 
 // R-PM-3 "Scan edge index mapping": rounded to the nearest index; anything outside 0 and 1 is Wrap.
@@ -454,6 +495,38 @@ TEST_CASE("param map: filter type index mapping", "[param]")
         CHECK(static_cast<int>(e.filterType) >= 0);
         CHECK(static_cast<int>(e.filterType) < kFilterTypeCount);
         checkSame(e, e.clamped());
+    }
+}
+
+// R-PM-3 "Interpolation index mapping": rounded to the nearest index; anything but 1 is Linear.
+TEST_CASE("param map: interpolation index mapping", "[param]")
+{
+    struct Case {
+        float in;
+        InterpolationMode out;
+    };
+    const Case cases[] = {{0.0f, InterpolationMode::Linear},   {0.4f, InterpolationMode::Linear},
+                          {-0.4f, InterpolationMode::Linear},  {0.6f, InterpolationMode::Hermite},
+                          {1.0f, InterpolationMode::Hermite},  {1.4f, InterpolationMode::Hermite},
+                          {1.6f, InterpolationMode::Linear},   {2.0f, InterpolationMode::Linear},
+                          {-1.0f, InterpolationMode::Linear},  {1.0e9f, InterpolationMode::Linear},
+                          {kInf, InterpolationMode::Linear},   {-kInf, InterpolationMode::Linear},
+                          {kNaN, InterpolationMode::Linear}};
+    for (const Case& c : cases) {
+        INFO("in=" << c.in);
+        const InterpolationMode mapped = pm::toInterpolationMode(c.in);
+        CHECK(mapped == c.out);
+        CHECK(mapped == [&] { EngineParams t; t.interpolation = mapped; return t.clamped().interpolation; }());
+
+        Plain p = defaults();
+        p[static_cast<std::size_t>(pm::Id::Interpolation)] = c.in;
+        const EngineParams e = pm::toEngineParams(p);
+        CHECK(e.interpolation == c.out);
+        checkSame(e, e.clamped());
+        // Only the interpolation slot changed: every other field is still the default.
+        EngineParams expected;
+        expected.interpolation = c.out;
+        checkSame(e, expected);
     }
 }
 

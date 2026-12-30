@@ -24,7 +24,7 @@ struct EngineParams {
     FilterType filterType = FilterType::Off;     // post-mix filter: Off, Lowpass, Highpass or Bandpass
     float filterCutoffHz = limits::kFilterCutoffDefault; // 20-20000 Hz
     float filterResonance = 0.0f;                // 0-1, maps to Q 0.707-10
-    InterpolationMode interpolation = InterpolationMode::Linear; // engine-internal, not a ParamSpec entry
+    InterpolationMode interpolation = InterpolationMode::Linear; // grain read policy: Linear or Hermite
 
     // Every field clamped to its documented range; NaN becomes the field default.
     EngineParams clamped() const noexcept
