@@ -3,6 +3,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <grains/EngineParams.h>
+#include <grains/Interpolator.h>
 
 #include <cstdint>
 #include <limits>
@@ -10,6 +11,7 @@
 using Catch::Matchers::WithinAbs;
 using grains::EngineParams;
 using grains::FilterType;
+using grains::InterpolationMode;
 
 namespace {
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
@@ -263,4 +265,29 @@ TEST_CASE("params: clamped is idempotent over a grid including the filter fields
                 ++combinations;
             }
     CHECK(combinations == 9 * 6 * 6);
+}
+
+TEST_CASE("EngineParams interpolation defaults to Linear", "[params]")
+{
+    const EngineParams p;
+    CHECK(p.interpolation == InterpolationMode::Linear);
+    CHECK(p.clamped().interpolation == InterpolationMode::Linear);
+}
+
+TEST_CASE("EngineParams clamped keeps valid interpolation modes", "[params]")
+{
+    EngineParams p;
+    p.interpolation = InterpolationMode::Hermite;
+    CHECK(p.clamped().interpolation == InterpolationMode::Hermite);
+    p.interpolation = InterpolationMode::Linear;
+    CHECK(p.clamped().interpolation == InterpolationMode::Linear);
+}
+
+TEST_CASE("EngineParams clamped sanitizes an invalid interpolation value to Linear", "[params]")
+{
+    EngineParams p;
+    p.interpolation = static_cast<InterpolationMode>(7);
+    CHECK(p.clamped().interpolation == InterpolationMode::Linear);
+    p.interpolation = static_cast<InterpolationMode>(-1);
+    CHECK(p.clamped().interpolation == InterpolationMode::Linear);
 }
