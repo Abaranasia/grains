@@ -2,7 +2,7 @@
 
 ## Purpose
 
-An opt-in JUCE plugin (VST3 + Standalone) that hosts `grains_core` with 14 automatable parameters, a sample loader, and an editor hosting the custom controls panel (`controls-panel`). Output is silent until a sample is loaded; once loaded the engine renders only while Playing. JUCE glue is thin; behaviour is verified manually. Any logic that can be tested offline lives in `parameter-mapping` and `sample-source`.
+An opt-in JUCE plugin (VST3 + Standalone) that hosts `grains_core` with 15 automatable parameters, a sample loader, and an editor hosting the custom controls panel (`controls-panel`). Output is silent until a sample is loaded; once loaded the engine renders only while Playing. JUCE glue is thin; behaviour is verified manually. Any logic that can be tested offline lives in `parameter-mapping` and `sample-source`.
 
 Test-layer legend: **[Manual]** = manual verification (no automated coverage; JUCE glue). **[Catch2]** = automated.
 
@@ -30,16 +30,7 @@ Plugin metadata MUST use placeholders pending user confirmation: company name "G
 - Then they match the placeholders and codes are exactly 4 characters
 
 ### R-PS-3 Parameter exposure
-The processor MUST create an `AudioProcessorValueTreeState` whose parameters are generated from the `parameter-mapping` spec table: exactly 14 parameters, using the table's string IDs, names, ranges, defaults, and skews. IDs MUST equal the table IDs exactly (stable automation identity). No parameter MAY exist that is not in the table. `scan` MUST be exposed as an automatable bipolar parameter with default 0. `scanEdge` MUST be an automatable choice parameter (`Wrap`, `Ping-pong`, default `Wrap`). `filterType` MUST be an automatable choice parameter built from the table's choice entry with the choices `Off`, `Lowpass`, `Highpass`, `Bandpass` in that order and default `Off`. `filterCutoff` MUST be an automatable skewed parameter 20..20000 Hz, default 1000 Hz. `filterResonance` MUST be an automatable parameter 0..1, default 0.
-#### Scenario: Fourteen parameters with table IDs [Manual]
-- Given the plugin instantiated in Standalone or a host
-- When its parameter list is enumerated
-- Then there are exactly 14 parameters whose IDs equal the table IDs and whose defaults equal the table defaults
-
-#### Scenario: Automation round trip [Manual]
-- Given a host or Standalone UI
-- When a parameter is moved to a value and read back
-- Then the displayed value matches within the mapping's conversion tolerance
+The processor MUST create an `AudioProcessorValueTreeState` whose parameters are generated from the `parameter-mapping` spec table: exactly 15 parameters, using the table's string IDs, names, ranges, defaults, and skews. IDs MUST equal the table IDs exactly (stable automation identity). No parameter MAY exist that is not in the table. `scan` MUST be exposed as an automatable bipolar parameter with default 0. `scanEdge` MUST be an automatable choice parameter (`Wrap`, `Ping-pong`, default `Wrap`). `filterType` MUST be an automatable choice parameter built from the table's choice entry with the choices `Off`, `Lowpass`, `Highpass`, `Bandpass` in that order and default `Off`. `filterCutoff` MUST be an automatable skewed parameter 20..20000 Hz, default 1000 Hz. `filterResonance` MUST be an automatable parameter 0..1, default 0. `interpolation` MUST be an automatable choice parameter built from the table's choice entry, with the choices `Linear` and `Hermite` in that order and default `Linear`; the host MUST display the strings "Linear" and "Hermite". The package `versionHint` MUST be 5.
 
 #### Scenario: Scan bipolar display and automation [Manual]
 - Given a host or Standalone UI
@@ -55,6 +46,26 @@ The processor MUST create an `AudioProcessorValueTreeState` whose parameters are
 - Given a host or Standalone UI
 - When `filterType`, `filterCutoff` and `filterResonance` are inspected and changed
 - Then `filterType` offers exactly Off, Lowpass, Highpass, Bandpass (default Off), cutoff spans 20 Hz to 20 kHz with finer steps at low frequencies (default 1 kHz), resonance spans 0..1 (default 0), and the audio follows them
+
+#### Scenario: Fifteen parameters with table IDs [Manual]
+- Given the plugin instantiated in Standalone or a host
+- When its parameter list is enumerated
+- Then there are exactly 15 parameters whose IDs equal the table IDs and whose defaults equal the table defaults, and the first 14 keep their previous IDs, order and hints
+
+#### Scenario: Interpolation is a choice parameter [Manual]
+- Given a host or Standalone UI
+- When `interpolation` is inspected and changed
+- Then it offers exactly "Linear" and "Hermite", defaults to "Linear", and the audio follows the selected mode
+
+#### Scenario: Automation round trip [Manual]
+- Given a host or Standalone UI
+- When a parameter, including `interpolation`, is moved to a value and read back
+- Then the displayed value matches within the mapping's conversion tolerance
+
+#### Scenario: Interpolation records and follows automation [Manual]
+- Given a host recording and then playing back automation on `interpolation`
+- When the lane switches between Linear and Hermite
+- Then the host records the changes and playback switches the audio and the panel selection accordingly
 
 ### R-PS-4 Processing and output
 `prepareToPlay` MUST prepare the engine with the host sample rate (`GranularEngine::prepare(sampleRate, seed)` takes no block size); the maximum block size MUST be used only to size any scratch buffers. `prepareToPlay` MUST also publish an empty grain snapshot (`count == 0`) so no stale display data survives a re-prepare. `prepareToPlay` MUST also leave the transport Stopped (`transport-gate` R-TG-8); this applies to every call, including a host-driven `prepareToPlay` in mid-session (for example a sample-rate or buffer change, bypass or offline-render setup), which returns a Playing plugin to Stopped and requires a new Play click (accepted behaviour). `processBlock` MUST, per block, acquire any newly published source from `SourceExchange` and call `GranularEngine::setSource` only when the source changed, in which case it MUST also hard-stop the engine (`transport-gate` R-TG-10) and clear the `playing` flag; it MUST then read the non-parameter atomic `playing` flag once and pass it to the engine, read parameter values, map them via `parameter-mapping` to `EngineParams`, apply them to the engine, render, and then, as the final step on every render path (mono source and stereo source), take a grain snapshot and publish it to the display mailbox (`waveform-display` R-WD-6). A Play or Stop request MUST take effect at a block boundary (block-quantised). The existing `getNumChannels() <= 0` early return, which runs before any render, deliberately does not publish (it returns before anything is rendered, so there is nothing to display). While no sample is loaded (or the last restore reported a missing file), the output MUST be silence (exact zeros). After every successful load, restore, and `prepareToPlay` the transport MUST be Stopped, and the output MUST be exact zeros until Play is requested. While Playing (and during the ~20 ms fade-in and fade-out defined by `transport-gate`), the engine MUST render grains (there is no MIDI gating), and the output amplitude MUST be bounded by the engine's soft output limiter (`grain-rendering` R-GR-10), so that |y| < 1.0 (0 dBFS) at all times; the plugin applies no additional limiter or gain stage beyond the transport gate. While Stopped the engine MUST NOT schedule or render grains, and `processBlock` MUST still publish a snapshot every block (empty once the pool has been reset) so that display markers clear. The publish step MUST NOT change the output. The engine MUST NOT produce NaN/Inf, and no clicks, glitches, or denormal-related CPU spikes MAY occur, except a possible brief dropout when the engine pool resets on a source swap. The plugin MUST accept a stereo output bus; input bus handling MAY be disabled. A Play click made after the loader has published a new source but before the audio thread has adopted it MAY be discarded by that adoption (the plugin stays Stopped); this is accepted, and the editor MUST resync the buttons within 100 ms. A load or restore that fails MUST keep the previously loaded source and MUST NOT disable the buttons if a sample was already loaded. A failed user load MUST NOT change the transport state (a Playing plugin keeps Playing); a restore of recognised plugin state returns the plugin to Stopped even when the referenced sample file cannot be found, while an empty or unrecognised state blob is ignored and changes nothing. The Play/Stop state MUST NOT be a parameter and MUST NOT be saved in state (R-PS-3 and R-PS-7 are unchanged).
@@ -111,7 +122,7 @@ The processor MUST create an `AudioProcessorValueTreeState` whose parameters are
 
 #### Scenario: Parameter moves while silent [Manual]
 - Given the Standalone running
-- When all 14 parameters are swept through their full ranges
+- When all 15 parameters are swept through their full ranges
 - Then there is no crash, hang, or audible artifact
 
 #### Scenario: Prepare at multiple rates and block sizes [Manual]
@@ -158,7 +169,7 @@ The processor MUST create an `AudioProcessorValueTreeState` whose parameters are
 - Then the allocation count is 0 (core part; the processor call site is verified by review)
 
 ### R-PS-6 Editor
-The plugin MUST provide a custom editor that hosts the controls panel defined in `controls-panel` (all 14 parameters, in groups, as faders and segmented controls), together with the sample-loader UI defined in `sample-source` (Load button, drag-and-drop, file/status label), a Play button and a Stop button, and the waveform/position view defined in `waveform-display` (`WaveformView` above the controls panel). The editor MUST NOT embed `juce::GenericAudioProcessorEditor`. The top bar (40 px) MUST contain, in order, the Load button (100 px), the Play button (about 64 px), the Stop button (about 64 px), and the status label. Play and Stop MUST be two toggle buttons in one radio group that reflect the processor's Play/Stop state, MUST be disabled until a sample has loaded successfully, MUST be enabled on a successful load, and MUST show Stop as selected after every load or restore. The editor MUST sync the buttons to the processor's Play/Stop state and loaded-sample state with a 10 Hz editor timer plus the existing change callback (which syncs immediately); button toggle and enabled states MUST be updated only on change and without sending notifications, so a sync never triggers a Play/Stop request. The editor MUST NOT add global keyboard shortcuts, pause/resume, or any other transport control. The editor window MUST have a fixed size: 760 px wide, and tall enough for the top bar (40 px), the waveform view (180 px, `waveform-display` R-WD-4) and the controls panel, whose height is computed from the layout table (`controls-panel` R-CP-4); the window MUST NOT be derived from the parameter count or from any generic editor. All 14 parameter controls (including `scan`, the `scanEdge` segmented control and the three filter controls) MUST be fully visible and not clipped, with no scrolling. MIDI note handling MUST NOT be provided, and no parameter UI other than the controls panel and the waveform view MUST be provided. The set of parameters MUST remain exactly the 14 of R-PS-3; the controls panel and the waveform view only drive existing parameters and MUST NOT add parameters.
+The plugin MUST provide a custom editor that hosts the controls panel defined in `controls-panel` (all 15 parameters, in groups, as faders and segmented controls), together with the sample-loader UI defined in `sample-source` (Load button, drag-and-drop, file/status label), a Play button and a Stop button, and the waveform/position view defined in `waveform-display` (`WaveformView` above the controls panel). The editor MUST NOT embed `juce::GenericAudioProcessorEditor`. The top bar (40 px) MUST contain, in order, the Load button (100 px), the Play button (about 64 px), the Stop button (about 64 px), and the status label. Play and Stop MUST be two toggle buttons in one radio group that reflect the processor's Play/Stop state, MUST be disabled until a sample has loaded successfully, MUST be enabled on a successful load, and MUST show Stop as selected after every load or restore. The editor MUST sync the buttons to the processor's Play/Stop state and loaded-sample state with a 10 Hz editor timer plus the existing change callback (which syncs immediately); button toggle and enabled states MUST be updated only on change and without sending notifications, so a sync never triggers a Play/Stop request. The editor MUST NOT add global keyboard shortcuts, pause/resume, or any other transport control. The editor window MUST have a fixed size: 760 px wide, and tall enough for the top bar (40 px), the waveform view (180 px, `waveform-display` R-WD-4) and the controls panel, whose height is computed from the layout table (`controls-panel` R-CP-4); the window MUST NOT be derived from the parameter count or from any generic editor. All 14 parameter controls (including `scan`, the `scanEdge` segmented control and the three filter controls) MUST be fully visible and not clipped, with no scrolling. MIDI note handling MUST NOT be provided, and no parameter UI other than the controls panel and the waveform view MUST be provided. The set of parameters MUST remain exactly the 14 of R-PS-3; the controls panel and the waveform view only drive existing parameters and MUST NOT add parameters.
 #### Scenario: Buttons disabled before load [Manual]
 - Given the Standalone launched with no sample
 - When the editor is inspected
@@ -197,7 +208,7 @@ The plugin MUST provide a custom editor that hosts the controls panel defined in
 #### Scenario: Editor shows the panel, load UI, transport and waveform view [Manual]
 - Given the Standalone launched
 - When the editor window opens
-- Then it shows the waveform view above the controls panel with all 14 parameters (including `scan`, a `scanEdge` segmented control and the three filter controls) labelled with the panel's short labels, all fully visible without scrolling, a Load button, Play and Stop buttons, and a file/status label, and no generic parameter list
+- Then it shows the waveform view above the controls panel with all 15 parameters (including `scan`, a `scanEdge` segmented control and the three filter controls) labelled with the panel's short labels, all fully visible without scrolling, a Load button, Play and Stop buttons, and a file/status label, and no generic parameter list
 
 #### Scenario: Fixed window size from constants and the table [Manual]
 - Given the editor open
@@ -212,7 +223,7 @@ The plugin MUST provide a custom editor that hosts the controls panel defined in
 #### Scenario: Parameter count unchanged by the UI [Manual]
 - Given the plugin with the controls panel, the waveform view and the Play/Stop buttons
 - When its parameter list is enumerated
-- Then there are exactly 14 parameters with the table IDs (R-PS-3), and the host shows its usual parameter strings
+- Then there are exactly 15 parameters with the table IDs (R-PS-3), and the host shows its usual parameter strings
 
 #### Scenario: Repeated editor open and close [Manual]
 - Given the Standalone running
@@ -220,21 +231,14 @@ The plugin MUST provide a custom editor that hosts the controls panel defined in
 - Then no assertion fires and no leak report appears on exit
 
 ### R-PS-7 State persistence
-`getStateInformation` / `setStateInformation` MUST save and restore the APVTS state, including the loaded sample's reference properties (`samplePath`, `sampleName`, and, when anchored, `sampleAnchor` and `sampleRel`; see `sample-source` R-SS-8), so parameter values and the loaded file survive a host session reload, including after the sample folder or the user account changed; a restored reference MUST be reloaded asynchronously. State saved by the previous format (absolute path only) MUST still restore. State saved before `scan` existed MUST restore with `scan` at 0. State saved before `scanEdge` existed MUST restore with `scanEdge` at `Wrap`. State saved before the filter existed (11 parameter values, no `filterType`, `filterCutoff`, `filterResonance`) MUST still restore with `filterType` Off, `filterCutoff` 1000 Hz and `filterResonance` 0, regardless of the in-memory values held before the restore (a missing parameter MUST be reset to its table default, not left stale). A state that contains the filter parameters MUST restore the saved values. Invalid or empty state data MUST be ignored without crashing. Older builds that do not know the filter ids MUST ignore them in saved state (rollback safety).
-#### Scenario: State round trip [Manual]
-- Given parameters set to non-default values (including `scanEdge` = Ping-pong, `filterType` = Lowpass, cutoff 500, resonance 0.7) and a sample loaded
-- When the state is saved and restored
-- Then all 14 values are restored and the sample reference is restored and reloaded
+`getStateInformation` / `setStateInformation` MUST save and restore the APVTS state, including the loaded sample's reference properties (`samplePath`, `sampleName`, and, when anchored, `sampleAnchor` and `sampleRel`; see `sample-source` R-SS-8), so parameter values and the loaded file survive a host session reload, including after the sample folder or the user account changed; a restored reference MUST be reloaded asynchronously. State saved by the previous format (absolute path only) MUST still restore. State saved before `scan` existed MUST restore with `scan` at 0. State saved before `scanEdge` existed MUST restore with `scanEdge` at `Wrap`. State saved before the filter existed (11 parameter values, no `filterType`, `filterCutoff`, `filterResonance`) MUST still restore with `filterType` Off, `filterCutoff` 1000 Hz and `filterResonance` 0, regardless of the in-memory values held before the restore (a missing parameter MUST be reset to its table default, not left stale). A state that contains the filter parameters MUST restore the saved values. State saved before `interpolation` existed (14 parameter values, no `interpolation`) MUST still restore with `interpolation` at `Linear`, regardless of the in-memory value held before the restore (a missing parameter MUST be reset to its table default, not left stale; in particular a plugin that had Hermite active MUST read Linear after restoring such state). A state that contains `interpolation` MUST restore the saved value, so Hermite survives a save and reload. Invalid or empty state data MUST be ignored without crashing. Older builds that do not know the filter ids or the `interpolation` id MUST ignore them in saved state and render without them (rollback safety; an older build renders Linear).
+
+The missing-parameter default rule MUST be table-driven: it iterates the spec table, so no per-parameter code is added for `interpolation`.
 
 #### Scenario: Bad state data [Manual]
 - Given empty or corrupt state bytes
 - When `setStateInformation` is called
 - Then parameters and loaded sample are unchanged and there is no crash
-
-#### Scenario: Old-format state still restores [Manual]
-- Given state saved with only the absolute `samplePath` property and 9 parameter values
-- When `setStateInformation` is called
-- Then the 9 values are restored, `scan` is 0, `scanEdge` is Wrap, the filter is Off at 1000 Hz and resonance 0, and the sample reloads from the path
 
 #### Scenario: Pre-scan state restores with scan at 0 [Catch2/Manual]
 - Given a plugin with `scan` non-zero, and state saved without `scan`
@@ -264,7 +268,37 @@ The plugin MUST provide a custom editor that hosts the controls panel defined in
 #### Scenario: Missing sample label unchanged [Manual]
 - Given state whose sample exists at no candidate location
 - When the state is restored
-- Then the label reads "Missing: <name>" and the 14 parameter values are restored
+- Then the label reads "Missing: <name>" and the 15 parameter values are restored
+
+#### Scenario: State round trip [Manual]
+- Given parameters set to non-default values (including `interpolation` = Hermite) and a sample loaded
+- When the state is saved and restored
+- Then all 15 values are restored (Hermite remains selected) and the sample reference is restored and reloaded
+
+#### Scenario: Pre-interpolation state restores as Linear [Catch2/Manual]
+- Given a plugin with `interpolation` set to Hermite, and state saved by a build without it (14 parameter values)
+- When `setStateInformation` is called
+- Then the 14 values are restored and `interpolation` reads Linear
+
+#### Scenario: Missing-parameter default rule covers interpolation [Catch2]
+- Given the default-filling helper and a loaded state tree lacking one parameter at a time, for every table entry including `interpolation`
+- When the helper runs on each tree (table-driven)
+- Then the missing parameter is written with its table default (Linear for `interpolation`) and every present parameter is left unchanged
+
+#### Scenario: Present interpolation is preserved by the helper [Catch2]
+- Given a loaded state tree containing `interpolation` = Hermite
+- When the default-filling helper runs
+- Then `interpolation` stays Hermite
+
+#### Scenario: Old-format state still restores [Manual]
+- Given state saved with only the absolute `samplePath` property and 9 parameter values
+- When `setStateInformation` is called
+- Then the 9 values are restored, `scan` is 0, `scanEdge` is Wrap, the filter is Off at 1000 Hz with resonance 0, `interpolation` is Linear, and the sample reloads from the path
+
+#### Scenario: Rollback to an older build [Manual]
+- Given state saved by this build with `interpolation` = Hermite
+- When an older build restores it
+- Then the older build ignores the `interpolation` value, restores the other values and renders with Linear
 
 ### R-PS-8 Host rate wiring and reload on rate change
 `prepareToPlay` MUST record the host sample rate atomically so the loader can use it as the target rate for subsequent requests. When a source is loaded (or a restore reference exists) and the recorded rate differs from the new rate, `prepareToPlay` MUST request one reload through the loader and the existing generation gate, and MUST NOT block, decode, or resample on the calling thread. When `prepareToPlay` runs with the same rate as before, it MUST NOT request a reload. The first `prepareToPlay` after a restore that was published at the file rate MUST reload only if the file rate differs from the host rate. The reload MUST NOT allocate or free sample buffers on the audio thread, `processBlock` MUST be unchanged, and the consumer-side contract of R-SS-1 to R-SS-3 MUST be unchanged. A stale rate from a reload superseded by a newer `prepareToPlay` MUST NOT be published.
@@ -305,3 +339,5 @@ Placeholder metadata (company "Grains", 4-char codes); output is bounded to |y| 
 - (output-filter) Processor-level automated tests do not exist; choice and skewed parameter creation, combo box display and state restore are verified manually.
 - (output-filter) Pre-filter state restore uses the table default 1000 Hz for cutoff (not 20 kHz), per the orchestrator decision.
 - (controls-layout) The host keeps its own parameter strings; they are not changed by the panel.
+- (hermite-plugin-wiring) Processor-level automated tests do not exist; parameter creation, host strings and state restore are verified manually. The default-filling helper is reachable from tests, so its scenarios are [Catch2].
+- (hermite-plugin-wiring) Pre-interpolation state restore uses the table default (Linear), consistent with the pre-filter rule.
