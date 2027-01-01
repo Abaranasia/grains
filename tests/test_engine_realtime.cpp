@@ -500,3 +500,41 @@ TEST_CASE("realtime: process() performs zero allocations while scanning", "[real
     CHECK(allocs == 0);
     CHECK(peak > kSoundThreshold);
 }
+
+// R-GR-12: Ping-pong adds only a triangle fold and the mode-change rebase, both plain arithmetic.
+// Toggling the mode every block (a rebase each time) with scan active allocates nothing.
+TEST_CASE("realtime: PP render is allocation-free with the mode toggled", "[realtime][scan]")
+{
+    const SampleBuffer src(grains_test::noise(96000, 5), grains_test::noise(96000, 6), kSr);
+    GranularEngine e;
+    e.prepare(kSr, 1, grains::InitialTransport::Playing);
+    e.setSource(&src);
+    EngineParams p;
+    p.density = 80.0f;
+    p.grainSizeMs = 60.0f;
+    p.position = 0.9f;
+    p.positionJitter = 0.3f;
+    p.timingJitter = 0.3f;
+    p.scan = 1.0f;
+    p.scanEdge = grains::ScanEdge::PingPong;
+    e.setParams(p);
+    constexpr int kBlock = 256;
+    std::vector<float> l(kBlock), r(kBlock);
+    float* const pl = l.data();
+    float* const pr = r.data();
+    float peak = 0.0f;
+    std::size_t allocs = 0;
+    {
+        AllocationScope scope;
+        for (int i = 0; i < 400; ++i) {
+            p.scanEdge = (i % 2 == 0) ? grains::ScanEdge::PingPong : grains::ScanEdge::Wrap;
+            if (i % 50 == 49) p.scan = -p.scan; // plus an ordinary scan rebase now and then
+            e.setParams(p);
+            e.process(pl, pr, kBlock);
+            for (int k = 0; k < kBlock; ++k) peak = std::max({peak, std::abs(pl[k]), std::abs(pr[k])});
+        }
+        allocs = scope.count();
+    }
+    CHECK(allocs == 0);
+    CHECK(peak > kSoundThreshold);
+}

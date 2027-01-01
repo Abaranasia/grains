@@ -96,6 +96,11 @@ public:
     // (R-GR-12). Not wrapped: it is the travelled distance plus the base.
     double scanOffset() const noexcept { return offsetAt(elapsed_); }
 
+    // Test seam only: advances the scan sample counter as if `samples` more output samples had been
+    // rendered. No audio path, no state besides the counter; reaching raw offsets of 1e6 source
+    // lengths would otherwise take 4.8e10 samples. Every reset path zeroes it again.
+    void advanceElapsedForTest(std::int64_t samples) noexcept { elapsed_ += samples; }
+
     // Display introspection (R-GR-11, R-WD-5): copies the active grains into `out` (count ==
     // activeGrainCount()). A pure reader of the pool, source and window: it never changes the
     // render, the RNG or the pool, and it never allocates. Call it between process() calls.

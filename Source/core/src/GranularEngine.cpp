@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <grains/GranularEngine.h>
+#include <grains/ScanMath.h>
 
 #include <algorithm>
 #include <cmath>
@@ -13,20 +14,6 @@ constexpr double kPi = 3.14159265358979323846;
 float clamp01(double v) noexcept
 {
     return v > 0.0 ? (v < 1.0 ? static_cast<float>(v) : 1.0f) : 0.0f;
-}
-
-// Fractional part in [0, 1); a non-finite x gives 0. The subtraction can round up to exactly 1.
-double wrap01(double x) noexcept
-{
-    if (!std::isfinite(x)) return 0.0;
-    const double r = x - std::floor(x);
-    return r >= 1.0 ? 0.0 : r;
-}
-
-// Wraps around the source ends only when x lies outside [0, 1]; 1.0 itself (the last frame) stays.
-double foldOutside01(double x) noexcept
-{
-    return (x >= 0.0 && x <= 1.0) ? x : wrap01(x);
 }
 
 } // namespace
@@ -78,9 +65,18 @@ void GranularEngine::setSource(const SampleBuffer* source) noexcept
 void GranularEngine::setParams(const EngineParams& params) noexcept
 {
     const EngineParams clamped = params.clamped();
-    if (clamped.scan != params_.scan) {
-        // Rebase on the old scan so the offset is continuous: only the time after the change is affected.
-        scanBase_ = wrap01(offsetAt(elapsed_));
+    if (clamped.scan != params_.scan || clamped.scanEdge != params_.scanEdge) {
+        // Rebase so the effective position is continuous: only the time after the change is affected.
+        // Both fold periods divide 2, so the base is kept modulo 2 whatever the mode.
+        const double off = offsetAt(elapsed_);
+        if (clamped.scanEdge != params_.scanEdge) {
+            // New base b with p + b == fold(p + off, oldEdge) (mod 2): fold(p + b, newEdge) is then
+            // the old effective position in either mode. Position continuity only, not direction.
+            const double p = static_cast<double>(params_.position);
+            scanBase_ = scan::reduceMod2(scan::fold(p + off, params_.scanEdge) - p);
+        } else {
+            scanBase_ = scan::reduceMod2(off);
+        }
         scanFrom_ = elapsed_;
     }
     params_ = clamped;
@@ -144,6 +140,10 @@ void GranularEngine::snapshotGrains(GrainSnapshot& out) const noexcept
 {
     out.version = GrainSnapshot::kVersion;
     out.count = 0;
+    // Reduced in double before narrowing, so a long scan keeps float precision. Filled before the
+    // no-source return: the offset is reported whether or not any grain is active.
+    out.scanOffset = static_cast<float>(scan::reduceMod2(offsetAt(elapsed_)));
+    out.edgeMode = params_.scanEdge;
     if (source_ == nullptr) return; // setSource and prepare reset the pool, so it is empty here too
 
     const int frames = source_->numFrames();
@@ -188,7 +188,7 @@ void GranularEngine::spawn(std::int64_t at) noexcept
     const double offset = offsetAt(at);
     // Fold before the jitter clamp. At offset 0 the anchor is used untouched (scan 0 is bit-identical).
     const float anchor = offset == 0.0 ? params_.position
-                                       : static_cast<float>(foldOutside01(static_cast<double>(params_.position) + offset));
+                                       : static_cast<float>(scan::fold(static_cast<double>(params_.position) + offset, params_.scanEdge));
     const float posNorm = limits::sanitizeUnit(anchor + params_.positionJitter * posDraw, 0.5f);
     double start = static_cast<double>(posNorm) * static_cast<double>(frames - 1);
 

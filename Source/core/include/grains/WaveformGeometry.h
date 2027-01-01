@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <grains/ScanMath.h>
+
 #include <cmath>
 
 namespace grains {
@@ -40,6 +42,18 @@ inline Band jitterBand(float position, float jitter) noexcept
     const float p = detail::clamp01(detail::finiteOr0(position));
     const float j = detail::finiteOr0(jitter) < 0.0f ? 0.0f : detail::finiteOr0(jitter);
     return {detail::clamp01(p - j), detail::clamp01(p + j)};
+}
+
+// R-WD-4: where the scan read point is, as the marker and band show it: the shared fold of the live
+// knob value plus the offset from the displayed snapshot. Offset 0 gives clamp01(position) exactly
+// (the anchor), so a stopped or stale display matches the display before scan existed. Non-finite
+// input gives 0; the result is always in [0, 1].
+inline float effectivePosition(float position, float scanOffset, ScanEdge mode) noexcept
+{
+    if (!std::isfinite(position) || !std::isfinite(scanOffset)) return 0.0f;
+    const float p = detail::clamp01(position);
+    if (scanOffset == 0.0f) return p;
+    return detail::clamp01(static_cast<float>(scan::fold(static_cast<double>(p) + static_cast<double>(scanOffset), mode)));
 }
 
 } // namespace grains

@@ -5,6 +5,10 @@
 
 namespace {
 constexpr int kBarHeight = 40;
+// The generic editor caps its own height at 400 px and scrolls past that. One 40 px row per
+// parameter, plus a little slack, is the height that shows every row without a scroll bar.
+constexpr int kParamRowHeight = 40;
+constexpr int kParamListSlack = 8;
 constexpr int kTransportPollHz = 10;
 constexpr int kTransportButtonWidth = 64;
 constexpr int kViewHeight = WaveformView::kViewHeight; // waveform plus the lane-dot strip
@@ -48,7 +52,8 @@ GrainsEditor::GrainsEditor(GrainsAudioProcessor& p)
     syncTransport();
     startTimerHz(kTransportPollHz);
     setResizable(false, false);
-    setSize(generic_.getWidth(), generic_.getHeight() + kBarHeight + kViewHeight);
+    const int paramListHeight = p.getParameters().size() * kParamRowHeight + kParamListSlack;
+    setSize(generic_.getWidth(), std::max(generic_.getHeight(), paramListHeight) + kBarHeight + kViewHeight);
 }
 
 GrainsEditor::~GrainsEditor()

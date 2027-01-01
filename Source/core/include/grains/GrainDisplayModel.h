@@ -17,11 +17,19 @@ public:
     static constexpr int kStaleTicks = (kStaleMs * kPollHz + 999) / 1000;
 
     // Fresh frame: shown at once. Returns true when a repaint is needed, i.e. the old or the new
-    // frame has marks (empty to empty does not repaint). No frame: counts an idle tick; on the
-    // kStaleTicks-th the marks clear and this returns true once. Later idle ticks return false.
+    // frame has marks (empty to empty does not repaint), or its scanOffset or edgeMode differs from
+    // the shown frame (exact comparison; this also sets scanChanged()). No frame: counts an idle
+    // tick; on the kStaleTicks-th the marks clear and the display falls back to the anchor (offset 0,
+    // Wrap), and this returns true once. Later idle ticks return false.
     bool tick(const GrainSnapshot* fresh) noexcept;
 
-    // Clears the marks (the view calls it when its timer stops). No repaint is requested.
+    // True when the last tick() moved the marker and band, not only the dots: the scan offset or edge
+    // mode changed, or a stale transition dropped a non-zero offset. The marker and band span the full
+    // waveform height, so the view then repaints the whole area instead of the lane strip.
+    bool scanChanged() const noexcept { return scanChanged_; }
+
+    // Clears the marks and the scan display (the view calls it when its timer stops). No repaint is
+    // requested.
     void reset() noexcept;
 
     const GrainSnapshot& shown() const noexcept { return shown_; }
@@ -29,6 +37,7 @@ public:
 private:
     GrainSnapshot shown_;
     int idleTicks_ = 0;
+    bool scanChanged_ = false;
 };
 
 } // namespace grains
