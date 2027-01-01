@@ -69,12 +69,16 @@ Dependency: base change `scan-edge-modes` (branch `feat/scan-edge-modes`) must b
 
 ## Phase 7: Manual verification (Standalone)
 
-- [ ] 7.1 Wrap, scan 0.1, jitter 0.2: band reappears on the opposite side at the seam (two rectangles); sound matches (grains spill, no pile-up).
-- [ ] 7.2 Scan 0: no change from before (single clamped band, same sound).
-- [ ] 7.3 Ping-pong unchanged: single clamped band, jitter clamped.
-- [ ] 7.4 Stop returns to the clamped band at the anchor; jitter >= 0.5 shows the full width; held offset keeps the split.
+- [x] 7.1 Wrap, scan 0.1, jitter 0.2: band reappears on the opposite side at the seam (two rectangles); sound matches (grains spill, no pile-up).
+- [x] 7.2 Scan 0: no change from before (single clamped band, same sound).
+- [x] 7.3 Ping-pong unchanged: single clamped band, jitter clamped.
+- [x] 7.4 Stop returns to the clamped band at the anchor; jitter >= 0.5 shows the full width; held offset keeps the split.
 
 ## Phase 8: Archive items (for sdd-archive, not code)
 
-- [ ] 8.1 Sync into main specs: `grain-rendering` R-GR-12 (jitter placement, reset clears wrap); `waveform-display` R-WD-4, R-WD-5 (v3, `scanActive`, size 2064), R-WD-7.
-- [ ] 8.2 Note R-GR-6 restated with no behaviour change; archive after `scan-edge-modes` (dependency order).
+- [x] 8.1 Sync into main specs: `grain-rendering` R-GR-12 (jitter placement, reset clears wrap); `waveform-display` R-WD-4, R-WD-5 (v3, `scanActive`, size 2064), R-WD-7.
+- [x] 8.2 Note R-GR-6 restated with no behaviour change; archive after `scan-edge-modes` (dependency order).
+
+## Archive-time reconciliation
+
+Manual checks were run and passed by the user; native review was approved; the spec-sync and archive tasks were completed by sdd-archive. 6 previously unchecked boxes were ticked at archive time.

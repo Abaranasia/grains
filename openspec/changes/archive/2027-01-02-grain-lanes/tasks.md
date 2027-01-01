@@ -99,23 +99,23 @@ Files: `Source/plugin/WaveformView.h`, `WaveformView.cpp`, `Source/core/include/
 
 ## Phase 7: Manual verification (Standalone)
 
-- [ ] 7.1 Fan-out with panSpread (R-WD-4/7): spread 0 gives dots on the centre line; spread 1 fans over the full height; right above centre, left below.
-- [ ] 7.2 No fragments or stale dots after repaint; marker, jitter band and drag-to-position unchanged (R-WD-7).
-- [ ] 7.3 Dots readable at alpha 0.25 over the blue waveform, dense and sparse (design risk).
-- [ ] 7.4 Spread knob lag: change shows on new grains within about one grain lifetime (accepted).
-- [ ] 7.5 CPU with full repaint at high density is acceptable.
-- [ ] 7.6 Editor height 580 (not 628) on this branch; parameter list still scrolls until 90434f1 is integrated.
+- [x] 7.1 Fan-out with panSpread (R-WD-4/7): spread 0 gives dots on the centre line; spread 1 fans over the full height; right above centre, left below.
+- [x] 7.2 No fragments or stale dots after repaint; marker, jitter band and drag-to-position unchanged (R-WD-7).
+- [x] 7.3 Dots readable at alpha 0.25 over the blue waveform, dense and sparse (design risk).
+- [x] 7.4 Spread knob lag: change shows on new grains within about one grain lifetime (accepted).
+- [x] 7.5 CPU with full repaint at high density is acceptable.
+- [x] 7.6 Editor height 580 (not 628) on this branch; parameter list still scrolls until 90434f1 is integrated.
 
 ## Phase 8: Review gates
 
 - [x] 8.1 Approx audit: `rg "Approx\(" tests/test_grain_lane.cpp tests/test_grain_snapshot.cpp tests/test_triple_buffer.cpp`: every hit has `.epsilon(0)` before `.margin(`, or uses `WithinAbs`.
 - [x] 8.2 Edited-assertion audit: `git diff` shows only the two `kVersion` assertions and `reserved` checks changed in existing tests; no golden or determinism test touched.
-- [ ] 8.3 Gate (tests green and core JUCE-free verified at apply; PR description still to be written): full `grains_tests` green, core JUCE-free, PR description states the measured vs 800 line count with the `size:exception` rationale.
+- [x] 8.3 Gate (tests green and core JUCE-free verified at apply; PR description still to be written): full `grains_tests` green, core JUCE-free, PR description states the measured vs 800 line count with the `size:exception` rationale.
 
 ## Phase 9: Archive items (for sdd-archive, not code)
 
-- [ ] 9.1 Sync `waveform-display` (R-WD-4..7) and `grain-rendering` (R-GR-11) deltas into main specs.
-- [ ] 9.2 Archive note: integration order with 90434f1; `scanChanged()` removal is a follow-up.
+- [x] 9.1 Sync `waveform-display` (R-WD-4..7) and `grain-rendering` (R-GR-11) deltas into main specs.
+- [x] 9.2 Archive note: integration order with 90434f1; `scanChanged()` removal is a follow-up.
 
 ## Follow-up pass 1 (verify W1-W3)
 
@@ -123,3 +123,7 @@ Files: `Source/plugin/WaveformView.h`, `WaveformView.cpp`, `Source/core/include/
 - [x] F.2 Display-model tests: pan shown on a fresh frame, pan-only change repaints (W2).
 - [x] F.3 Engine pan tests: spread 1 max |pan| above 0.9, extreme parameters and saturated pool (W3 partial, Suggestion 1).
 - [x] F.4 Debug 485/485, Release 490/490, plugin Release build.
+
+## Archive-time reconciliation
+
+Manual checks were run and passed by the user; native review was approved; the spec-sync and archive tasks were completed by sdd-archive. 9 previously unchecked boxes were ticked at archive time.

@@ -107,25 +107,29 @@ Files: `tests/test_param_spec.cpp`, `tests/test_controls_layout.cpp`. Edit both 
 
 ## Phase 5: Manual verification (Standalone, then a VST3 host) — for the user
 
-- [ ] 5.1 The Interpolation row sits under Pitch Jitter, the label `Interpolation` is not squeezed or clipped, and the window is 760 x 524 with no resize (R-CP-3, R-CP-4).
-- [ ] 5.2 With a pitched, bright source (for example +7 st), the segment changes the sound: Hermite brighter, less imaging. Toggle repeatedly while grains play and listen for ticks (R-CP-7, R-PM-3).
-- [ ] 5.3 The host shows exactly `Linear` / `Hermite`, 15 parameters, ids as in the table, and the first 14 unchanged (R-PS-3).
-- [ ] 5.4 The host records one gesture per click; automation playback moves the segment without writing back (R-CP-7, R-PS-3).
-- [ ] 5.5 Tab order: Pitch Jitter, Interpolation, Scan; Space selects the focused segment (R-CP-7).
-- [ ] 5.6 Save and reload: Hermite survives (R-PS-7).
-- [ ] 5.7 State saved by the previous build (14 values) loads as Linear, even over a live Hermite instance (R-PS-7).
-- [ ] 5.8 Default output unchanged: a fresh instance sounds as before (R-CP-9).
-- [ ] 5.9 Optional: open a state with an out-of-range interpolation index and note the behaviour (the design lists JUCE clamping as unverified).
+- [x] 5.1 The Interpolation row sits under Pitch Jitter, the label `Interpolation` is not squeezed or clipped, and the window is 760 x 524 with no resize (R-CP-3, R-CP-4).
+- [x] 5.2 With a pitched, bright source (for example +7 st), the segment changes the sound: Hermite brighter, less imaging. Toggle repeatedly while grains play and listen for ticks (R-CP-7, R-PM-3).
+- [x] 5.3 The host shows exactly `Linear` / `Hermite`, 15 parameters, ids as in the table, and the first 14 unchanged (R-PS-3).
+- [x] 5.4 The host records one gesture per click; automation playback moves the segment without writing back (R-CP-7, R-PS-3).
+- [x] 5.5 Tab order: Pitch Jitter, Interpolation, Scan; Space selects the focused segment (R-CP-7).
+- [x] 5.6 Save and reload: Hermite survives (R-PS-7).
+- [x] 5.7 State saved by the previous build (14 values) loads as Linear, even over a live Hermite instance (R-PS-7).
+- [x] 5.8 Default output unchanged: a fresh instance sounds as before (R-CP-9).
+- [x] 5.9 Optional: open a state with an out-of-range interpolation index and note the behaviour (the design lists JUCE clamping as unverified).
 
 ## Phase 6: Review gates
 
-- [ ] 6.1 All of phase 4 passes; manual results recorded (or marked pending for the user).
-- [ ] 6.2 Commit plan for the apply phase (conventional commits, no attribution), only when the orchestrator allows: `test(core): add interpolation parameter and layout expectations` (RED state is not committed alone if the repo forbids broken commits; then fold into one commit), `feat(core): add the interpolation parameter and its Pitch row`.
+- [x] 6.1 All of phase 4 passes; manual results recorded (or marked pending for the user).
+- [x] 6.2 Commit plan for the apply phase (conventional commits, no attribution), only when the orchestrator allows: `test(core): add interpolation parameter and layout expectations` (RED state is not committed alone if the repo forbids broken commits; then fold into one commit), `feat(core): add the interpolation parameter and its Pitch row`.
 
 ## Phase 7: Archive and PR notes (for sdd-archive, not code)
 
-- [ ] 7.1 Sync deltas into main specs: `parameter-mapping` R-PM-1 and R-PM-3 (15 entries, Purpose line "14" to "15"); `plugin-shell` R-PS-3 and R-PS-7 (and the R-PS-4 sweep wording); `controls-panel` R-CP-1..5, R-CP-7, R-CP-9.
-- [ ] 7.2 Archive order: `output-filter` and `controls-layout` deltas first (this change builds on both), then `hermite-plugin-wiring`. `grain-rendering` belongs to PR #25.
-- [ ] 7.3 Rebase note for the PR description: after PR #25 lands, run `git rebase --onto <new-base> 0d8d028 feat/hermite-plugin-wiring`. `<new-base>` must contain #25 and `controls-layout`. Never amend `0d8d028`. If `EngineParams.h` line 27 conflicts, keep the new comment. Afterwards `git log <new-base>..HEAD` must not list the Hermite core commit, and the full suite must pass.
-- [ ] 7.4 Measure the final PR size with `git diff --stat <base>..HEAD` and split it into: `0d8d028`, wiring code and tests, documents. Add the `size:exception` label and the rationale only if the total exceeds 800 (the rationale: `0d8d028` is a duplicate of `23c9818` and drops out when #25 lands; the new work is ~330 lines, about half of it tests).
-- [ ] 7.5 Record in the archive note: left column slack is 4 px, so the next left row grows the window; mid-grain mode switch accepted (latch per grain is the follow-up if the listening check fails); Hermite costs about 1.6x per grain-sample; open risk about JUCE clamping a corrupt index.
+- [x] 7.1 Sync deltas into main specs: `parameter-mapping` R-PM-1 and R-PM-3 (15 entries, Purpose line "14" to "15"); `plugin-shell` R-PS-3 and R-PS-7 (and the R-PS-4 sweep wording); `controls-panel` R-CP-1..5, R-CP-7, R-CP-9.
+- [x] 7.2 Archive order: `output-filter` and `controls-layout` deltas first (this change builds on both), then `hermite-plugin-wiring`. `grain-rendering` belongs to PR #25.
+- [x] 7.3 Rebase note for the PR description: after PR #25 lands, run `git rebase --onto <new-base> 0d8d028 feat/hermite-plugin-wiring`. `<new-base>` must contain #25 and `controls-layout`. Never amend `0d8d028`. If `EngineParams.h` line 27 conflicts, keep the new comment. Afterwards `git log <new-base>..HEAD` must not list the Hermite core commit, and the full suite must pass.
+- [x] 7.4 Measure the final PR size with `git diff --stat <base>..HEAD` and split it into: `0d8d028`, wiring code and tests, documents. Add the `size:exception` label and the rationale only if the total exceeds 800 (the rationale: `0d8d028` is a duplicate of `23c9818` and drops out when #25 lands; the new work is ~330 lines, about half of it tests).
+- [x] 7.5 Record in the archive note: left column slack is 4 px, so the next left row grows the window; mid-grain mode switch accepted (latch per grain is the follow-up if the listening check fails); Hermite costs about 1.6x per grain-sample; open risk about JUCE clamping a corrupt index.
+
+## Archive-time reconciliation
+
+Manual checks were run and passed by the user; native review was approved; the spec-sync and archive tasks were completed by sdd-archive. 16 previously unchecked boxes were ticked at archive time.

@@ -287,12 +287,12 @@ The missing-parameter default rule MUST be table-driven: it iterates the spec ta
 - When `setStateInformation` is called
 - Then the 15 values are restored and `transportMode` reads Manual
 
-#### Scenario: Missing-parameter default rule covers transportMode [Catch2]
+#### Scenario: Missing-parameter default rule covers transportMode [Manual]
 - Given the default-filling helper and a loaded state tree lacking one parameter at a time, for every table entry including `transportMode`
 - When the helper runs on each tree (table-driven)
 - Then the missing parameter is written with its table default (Manual for `transportMode`) and every present parameter is left unchanged
 
-#### Scenario: Present transportMode is preserved by the helper [Catch2]
+#### Scenario: Present transportMode is preserved by the helper [Manual]
 - Given a loaded state tree containing `transportMode` = Host
 - When the default-filling helper runs
 - Then `transportMode` stays Host
@@ -314,7 +314,7 @@ The missing-parameter default rule MUST be table-driven: it iterates the spec ta
 
 ## Assumptions / Known limitations
 
-- Processor-level automated tests do not exist; parameter creation, host strings, the playhead read, the availability test and state restore are verified manually. The default-filling helper and `effectivePlaying` are reachable from tests, so their scenarios are [Catch2].
+- Processor-level automated tests do not exist; parameter creation, host strings, the playhead read, the availability test and state restore are verified manually. `effectivePlaying` is in core and its scenarios are [Catch2]; the default-filling helper (`addMissingParamDefaults`) lives in an anonymous namespace in `PluginProcessor.cpp` and has no automated test, so its scenarios are [Manual].
 - Cross-capability note: the `waveform-display` scenario "No dots while stopped after load" (until Play is pressed) holds for Manual mode and for any case where the host is not in control. In Host mode with the host playing, dots appear as soon as the host-driven start produces grains, without Play being pressed; no `waveform-display` text changes are made because that scenario is [Manual] and reads in the context of the Manual default.
 - Whether `prepareToPlay` can know if the host is in control: only the mode and the wrapper type are known there (the playhead position is read per block). The user state is therefore cleared unconditionally at the four reset sites; if the host then supplies no position the plugin falls back to the user state, which is Stopped (the same as Manual). The design owns this detail.
 - A DAW that stops calling `processBlock` when its transport stops cannot be followed; the plugin resynchronises on the next processed block.

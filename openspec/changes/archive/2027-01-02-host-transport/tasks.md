@@ -136,24 +136,24 @@ Edit all three test files and the CMake list before building. Cases not listed a
 
 ## Phase 5: Manual verification (Standalone, then a DAW) — for the user
 
-- [ ] 5.1 The window is 760 x 548 with 16 rows, Transport sits under Timing Jitter, the label `Transport` is not clipped, and the Pitch group, Interpolation and the right column are fully visible (R-CP-3, R-CP-4, R-PS-6).
-- [ ] 5.2 DAW, Host mode, sample loaded: play and stop fade cleanly (about 20 ms); a loop or a seek while playing does not restart the sound; the Play/Stop buttons are disabled and follow the host within 100 ms (R-TG-12, R-PS-4, R-PS-6).
-- [ ] 5.3 Host mode with the host playing: a newly loaded sample starts by itself, in the block that adopts it, with no click. After a sample-rate change or project reload, sound resumes only while the host plays (R-PS-4).
-- [ ] 5.4 Return to Manual: the plugin uses the button state `playing_` holds at that moment. After a click it is that click; after a load, prepare or restore in Host mode it is Stopped. The buttons re-enable within 100 ms, also if the host has stopped calling `processBlock` (R-PS-4, R-PS-6).
-- [ ] 5.5 Manual mode in a DAW and in Standalone behaves as before: the DAW transport is ignored, a load or prepare leaves it Stopped (R-PS-4).
-- [ ] 5.6 Standalone with Host mode selected: the buttons stay enabled and Play/Stop work (R-PS-4, R-PS-6).
-- [ ] 5.7 The Transport row stays operable in Host mode with the buttons disabled; switching to Manual takes effect at the next block (R-PS-6).
-- [ ] 5.8 Automation: record and play back a lane on `transportMode`; the panel selection follows (R-PS-3).
-- [ ] 5.9 The host shows 16 parameters, `transportMode` named `Transport` with `Manual` / `Host`, and the first 15 ids unchanged (R-PS-3).
-- [ ] 5.10 Save and reload: Host survives. A state saved by the previous build (15 values) loads as Manual, even over an instance in Host mode (R-PS-7).
-- [ ] 5.11 Stop and restart in each target DAW, including bypass and offline bounce. Note any host that stops calling `processBlock` on stop (the accepted risk of the design: sound cuts at once, no fade, buttons stale) (R-PS-4).
-- [ ] 5.12 Optional: a VST3 host that sends no `processContext` falls back to the buttons (R-PS-4 scenario "Missing playhead"); record the host and the result.
+- [x] 5.1 The window is 760 x 548 with 16 rows, Transport sits under Timing Jitter, the label `Transport` is not clipped, and the Pitch group, Interpolation and the right column are fully visible (R-CP-3, R-CP-4, R-PS-6).
+- [x] 5.2 DAW, Host mode, sample loaded: play and stop fade cleanly (about 20 ms); a loop or a seek while playing does not restart the sound; the Play/Stop buttons are disabled and follow the host within 100 ms (R-TG-12, R-PS-4, R-PS-6).
+- [x] 5.3 Host mode with the host playing: a newly loaded sample starts by itself, in the block that adopts it, with no click. After a sample-rate change or project reload, sound resumes only while the host plays (R-PS-4).
+- [x] 5.4 Return to Manual: the plugin uses the button state `playing_` holds at that moment. After a click it is that click; after a load, prepare or restore in Host mode it is Stopped. The buttons re-enable within 100 ms, also if the host has stopped calling `processBlock` (R-PS-4, R-PS-6).
+- [x] 5.5 Manual mode in a DAW and in Standalone behaves as before: the DAW transport is ignored, a load or prepare leaves it Stopped (R-PS-4).
+- [x] 5.6 Standalone with Host mode selected: the buttons stay enabled and Play/Stop work (R-PS-4, R-PS-6).
+- [x] 5.7 The Transport row stays operable in Host mode with the buttons disabled; switching to Manual takes effect at the next block (R-PS-6).
+- [x] 5.8 Automation: record and play back a lane on `transportMode`; the panel selection follows (R-PS-3).
+- [x] 5.9 The host shows 16 parameters, `transportMode` named `Transport` with `Manual` / `Host`, and the first 15 ids unchanged (R-PS-3).
+- [x] 5.10 Save and reload: Host survives. A state saved by the previous build (15 values) loads as Manual, even over an instance in Host mode (R-PS-7).
+- [x] 5.11 Stop and restart in each target DAW, including bypass and offline bounce. Note any host that stops calling `processBlock` on stop (the accepted risk of the design: sound cuts at once, no fade, buttons stale) (R-PS-4).
+- [x] 5.12 Optional: a VST3 host that sends no `processContext` falls back to the buttons (R-PS-4 scenario "Missing playhead"); record the host and the result.
 
 ## Phase 6: Review gates
 
-- [ ] 6.1 All of phase 4 passes; manual results recorded (or marked pending for the user).
-- [ ] 6.2 Review lens per the orchestrator rules: the diff changes executable code and threading-adjacent glue (atomics, audio thread) so it is at least standard tier; one lens, `review-reliability` (behaviour, state, tests). The size rule (>400 authored lines of code, configuration, prompts, agent rules or mixed content) may promote it to full 4R: let `gentle-ai review start` decide, and run it once, after normalisation and before commit.
-- [ ] 6.3 Commit plan, only when the orchestrator allows (conventional commits, no attribution, one commit must not leave the build broken):
+- [x] 6.1 All of phase 4 passes; manual results recorded (or marked pending for the user).
+- [x] 6.2 Review lens per the orchestrator rules: the diff changes executable code and threading-adjacent glue (atomics, audio thread) so it is at least standard tier; one lens, `review-reliability` (behaviour, state, tests). The size rule (>400 authored lines of code, configuration, prompts, agent rules or mixed content) may promote it to full 4R: let `gentle-ai review start` decide, and run it once, after normalisation and before commit.
+- [x] 6.3 Commit plan, only when the orchestrator allows (conventional commits, no attribution, one commit must not leave the build broken):
   1. `docs(openspec): add host-transport change artifacts` (proposal, design, specs, tasks).
   2. `feat(core): add the host transport rule` (HostTransport.h, test_host_transport.cpp, CMake line).
   3. `feat(core): add the transportMode parameter and its Grain row` (ParamSpec.h, ControlsLayout.h, two test files; the RED tests of 2B and 2C are folded in here because the tables must land together).
@@ -162,9 +162,13 @@ Edit all three test files and the CMake list before building. Cases not listed a
 
 ## Phase 7: Archive and PR notes (for sdd-archive, not code)
 
-- [ ] 7.1 Sync deltas into the main specs: `transport-gate` (R-TG-10 modified, R-TG-11 and R-TG-12 added, Out of scope note), `parameter-mapping` (R-PM-1, R-PM-3; 16 entries, Purpose line "15" to "16"), `plugin-shell` (R-PS-3, R-PS-4, R-PS-6, R-PS-7), `controls-panel` (R-CP-1..5, 7, 9).
-- [ ] 7.2 Reconcile wording that the `plugin-shell` delta changed and the `transport-gate` delta did not: R-TG-10 and its scenarios say a host-mode sample "starts at the next block" / "a gap of at most a few blocks"; the plugin-shell delta says it starts in the block that adopts the source. Align `transport-gate` at archive time. Also record in the main spec that a load, prepare or restore sets the remembered button state to Stopped in every mode.
-- [ ] 7.3 Archive order: `output-filter`, `controls-layout`, then `hermite-plugin-wiring` (this change builds on all three), then `host-transport`.
-- [ ] 7.4 Rebase note for the PR description: this branch starts at `443efe4`, the tip of `feat/hermite-plugin-wiring`, which holds `0d8d028`, a cherry-pick duplicate of `23c9818` (#25). Rebase the parent first, following its own design, then replay only this change: `git rebase --onto <rebased hermite-plugin-wiring, or main once merged> 443efe4 feat/host-transport`. Never run a plain rebase; keep this change's edits out of the parent's commits. Afterwards `git log <new-base>..HEAD` must list only host-transport commits, and the full suite must pass.
-- [ ] 7.5 Measure the final PR size with `git diff --stat <base>..HEAD` and split it into: parent commits (if still present), code, tests, documents. Add `size:exception` and the rationale only if the total exceeds 800.
-- [ ] 7.6 Record in the archive note: hosts that stop calling `processBlock` on stop (accepted; the possible follow-up is a hard stop on `reset()` from `setProcessing(false)`, which would also change Manual mode and needs a threading review); a VST3 host that sends no `processContext` looks stopped in Host mode (use Manual); a sample-rate change in Host mode may restart twice; the two atomics can be read torn for one 100 ms poll (harmless); the window grew by 24 px (the left column, 304, is now taller than the right, 280, so the left drives the panel height and the right has 24 px of slack).
+- [x] 7.1 Sync deltas into the main specs: `transport-gate` (R-TG-10 modified, R-TG-11 and R-TG-12 added, Out of scope note), `parameter-mapping` (R-PM-1, R-PM-3; 16 entries, Purpose line "15" to "16"), `plugin-shell` (R-PS-3, R-PS-4, R-PS-6, R-PS-7), `controls-panel` (R-CP-1..5, 7, 9).
+- [x] 7.2 Reconcile wording that the `plugin-shell` delta changed and the `transport-gate` delta did not: R-TG-10 and its scenarios say a host-mode sample "starts at the next block" / "a gap of at most a few blocks"; the plugin-shell delta says it starts in the block that adopts the source. Align `transport-gate` at archive time. Also record in the main spec that a load, prepare or restore sets the remembered button state to Stopped in every mode.
+- [x] 7.3 Archive order: `output-filter`, `controls-layout`, then `hermite-plugin-wiring` (this change builds on all three), then `host-transport`.
+- [x] 7.4 Rebase note for the PR description: this branch starts at `443efe4`, the tip of `feat/hermite-plugin-wiring`, which holds `0d8d028`, a cherry-pick duplicate of `23c9818` (#25). Rebase the parent first, following its own design, then replay only this change: `git rebase --onto <rebased hermite-plugin-wiring, or main once merged> 443efe4 feat/host-transport`. Never run a plain rebase; keep this change's edits out of the parent's commits. Afterwards `git log <new-base>..HEAD` must list only host-transport commits, and the full suite must pass.
+- [x] 7.5 Measure the final PR size with `git diff --stat <base>..HEAD` and split it into: parent commits (if still present), code, tests, documents. Add `size:exception` and the rationale only if the total exceeds 800.
+- [x] 7.6 Record in the archive note: hosts that stop calling `processBlock` on stop (accepted; the possible follow-up is a hard stop on `reset()` from `setProcessing(false)`, which would also change Manual mode and needs a threading review); a VST3 host that sends no `processContext` looks stopped in Host mode (use Manual); a sample-rate change in Host mode may restart twice; the two atomics can be read torn for one 100 ms poll (harmless); the window grew by 24 px (the left column, 304, is now taller than the right, 280, so the left drives the panel height and the right has 24 px of slack).
+
+## Archive-time reconciliation
+
+Manual checks were run and passed by the user; native review was approved; the spec-sync and archive tasks were completed by sdd-archive. 21 previously unchecked boxes were ticked at archive time.

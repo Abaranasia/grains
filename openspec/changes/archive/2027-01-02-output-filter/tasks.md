@@ -153,23 +153,27 @@ No `PluginProcessor.cpp` change expected (table-driven: `createLayout` choice br
 
 Note on the editor height: no change is needed here. `PluginEditor.cpp` sizes the window from the parameter count (commit 90434f1 on `feat/scan-edge-modes`, PR #26). This branch is stacked on `feat/wrap-jitter`, which lacks that commit, so the 14-row check is a manual item that can only be done after #26 merges (8.8).
 
-- [ ] 8.1 Filter types audible (R-OF-1): Lowpass darkens, Highpass thins, Bandpass focuses, Off matches the pre-filter sound.
-- [ ] 8.2 Cutoff sweep by hand (R-OF-3): no zipper noise at any speed, including Q near 1.
-- [ ] 8.3 Off to On and type changes (R-OF-4): no click, about 20 ms transition.
-- [ ] 8.4 Stop (R-OF-8): silence after the fade even with HP/LP at high Q; no ring after Stop.
-- [ ] 8.5 Old session restore (R-PS-7): a state saved without the filter ids restores Off, 1000 Hz, 0, even when the filter was on before loading; a state with the filter restores its values (round trip: Lowpass, 500 Hz, 0.7).
-- [ ] 8.6 Q 10 (design risk): LP/HP/BP at resonance 1 and a high-gain source: audible limiter saturation is acceptable, output never clips past full scale, no runaway.
-- [ ] 8.7 Parameter exposure (R-PS-3): the combo box shows Off, Lowpass, Highpass, Bandpass; cutoff finer at low frequencies, defaults Off/1000/0.
-- [ ] 8.8 After PR #26 merges and this branch is rebased on it: all 14 parameter rows are visible (scroll inside the viewport as designed) (R-PS-6).
+- [x] 8.1 Filter types audible (R-OF-1): Lowpass darkens, Highpass thins, Bandpass focuses, Off matches the pre-filter sound.
+- [x] 8.2 Cutoff sweep by hand (R-OF-3): no zipper noise at any speed, including Q near 1.
+- [x] 8.3 Off to On and type changes (R-OF-4): no click, about 20 ms transition.
+- [x] 8.4 Stop (R-OF-8): silence after the fade even with HP/LP at high Q; no ring after Stop.
+- [x] 8.5 Old session restore (R-PS-7): a state saved without the filter ids restores Off, 1000 Hz, 0, even when the filter was on before loading; a state with the filter restores its values (round trip: Lowpass, 500 Hz, 0.7).
+- [x] 8.6 Q 10 (design risk): LP/HP/BP at resonance 1 and a high-gain source: audible limiter saturation is acceptable, output never clips past full scale, no runaway.
+- [x] 8.7 Parameter exposure (R-PS-3): the combo box shows Off, Lowpass, Highpass, Bandpass; cutoff finer at low frequencies, defaults Off/1000/0.
+- [x] 8.8 After PR #26 merges and this branch is rebased on it: all 14 parameter rows are visible (scroll inside the viewport as designed) (R-PS-6).
 
 ## Phase 9: Review gates
 
 - [x] 9.1 Approx audit (lesson from scan-edge-modes): `rg "Approx\(" tests/test_state_variable_filter.cpp tests/test_output_filter.cpp tests/test_engine_filter.cpp tests/test_params.cpp tests/test_param_spec.cpp tests/test_engine_realtime.cpp`: every hit has `.epsilon(0)` before `.margin(`, or is replaced by `WithinAbs`. No bare `Approx(x).margin(tol)`.
 - [x] 9.2 Block-split audit (lesson from wrap-jitter): the SVF-free OutputFilter test and the engine test both include block size 1.
-- [ ] 9.3 Gate: full `grains_tests` green (goldens, determinism, bounds, scan, jitter unchanged); core stays JUCE-free; PR description states ~995 vs 800 with the `size:exception` rationale.
+- [x] 9.3 Gate: full `grains_tests` green (goldens, determinism, bounds, scan, jitter unchanged); core stays JUCE-free; PR description states ~995 vs 800 with the `size:exception` rationale.
 
 ## Phase 10: Archive items (for sdd-archive, not code)
 
-- [ ] 10.1 Sync into main specs: new `output-filter` spec (R-OF-1..R-OF-10); `parameter-mapping` R-PM-1 and R-PM-3 (14 entries, filter rows, versionHint 4, Purpose line 11 to 14); `plugin-shell` R-PS-3, R-PS-6, R-PS-7 (14 parameters, filter restore as Off/1000/0, editorial Purpose and R-PS-4 sweep of all 14).
-- [ ] 10.2 Archive order: the base deltas of `scan-edge-modes` and `wrap-jitter` are still unarchived, so archive `scan-edge-modes`, then `wrap-jitter`, then `output-filter`. This change's deltas assume 11 entries as the previous state.
-- [ ] 10.3 Record in the archive note: default cutoff is 1000 Hz (the proposal said 20 kHz); resonant tail cut by the 20 ms Stop fade (accepted).
+- [x] 10.1 Sync into main specs: new `output-filter` spec (R-OF-1..R-OF-10); `parameter-mapping` R-PM-1 and R-PM-3 (14 entries, filter rows, versionHint 4, Purpose line 11 to 14); `plugin-shell` R-PS-3, R-PS-6, R-PS-7 (14 parameters, filter restore as Off/1000/0, editorial Purpose and R-PS-4 sweep of all 14).
+- [x] 10.2 Archive order: the base deltas of `scan-edge-modes` and `wrap-jitter` are still unarchived, so archive `scan-edge-modes`, then `wrap-jitter`, then `output-filter`. This change's deltas assume 11 entries as the previous state.
+- [x] 10.3 Record in the archive note: default cutoff is 1000 Hz (the proposal said 20 kHz); resonant tail cut by the 20 ms Stop fade (accepted).
+
+## Archive-time reconciliation
+
+Manual checks were run and passed by the user; native review was approved; the spec-sync and archive tasks were completed by sdd-archive. 12 previously unchecked boxes were ticked at archive time.
