@@ -15,6 +15,8 @@ using namespace grains;
 using Catch::Matchers::WithinAbs;
 namespace pm = grains::params;
 
+// R-PM-1 "Table size and IDs" and, through the order of `expected`, "Existing IDs and order unchanged": this is the
+// authoritative id-order test (the released ids come first, new rows are appended).
 TEST_CASE("param spec: fifteen stable, unique, ordered ids, interpolation last", "[param]")
 {
     static_assert(pm::kCount == 15);
@@ -103,7 +105,8 @@ TEST_CASE("param spec: table defaults equal EngineParams{}", "[param]")
     CHECK(e.interpolation == InterpolationMode::Linear);
 }
 
-// R-PM-1 "Existing IDs and order unchanged": the first ten entries keep their release identity.
+// R-PM-1 "Existing IDs and order unchanged": the first ten entries keep their release identity and stay
+// continuous (the full 14-id order is asserted in the first test of this file).
 TEST_CASE("param spec: existing 10 ids unchanged", "[param]")
 {
     const char* const released[10] = {"grainSize", "density", "position", "positionJitter", "pitch",

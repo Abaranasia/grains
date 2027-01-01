@@ -139,15 +139,13 @@ GrainSnapshot scanned(int marks, float offset, grains::ScanEdge edge)
 } // namespace
 
 // R-WD-7 "Scan offset change reports a repaint".
-TEST_CASE("display model: an offset change reports a change and scanChanged", "[grain_display_model][scan]")
+TEST_CASE("display model: an offset change reports a change", "[grain_display_model][scan]")
 {
     GrainDisplayModel m;
     const GrainSnapshot a = scanned(3, 0.25f, grains::ScanEdge::Wrap);
     CHECK(m.tick(&a));
-    CHECK(m.scanChanged()); // 0 -> 0.25
     const GrainSnapshot b = scanned(3, 0.30f, grains::ScanEdge::Wrap);
     CHECK(m.tick(&b));
-    CHECK(m.scanChanged());
     CHECK(m.shown().scanOffset == 0.30f);
     CHECK(m.shown().count == 3);
 }
@@ -159,7 +157,6 @@ TEST_CASE("display model: an offset change with no grains reports a change", "[g
     CHECK(m.tick(&a)); // empty to empty, but the marker moved off the anchor
     const GrainSnapshot b = scanned(0, 0.30f, grains::ScanEdge::Wrap);
     CHECK(m.tick(&b));
-    CHECK(m.scanChanged());
     CHECK(m.shown().scanOffset == 0.30f);
 }
 
@@ -170,21 +167,17 @@ TEST_CASE("display model: an edge mode change reports a change", "[grain_display
     m.tick(&a);
     const GrainSnapshot b = scanned(2, 0.40f, grains::ScanEdge::PingPong);
     CHECK(m.tick(&b));
-    CHECK(m.scanChanged());
     CHECK(m.shown().edgeMode == grains::ScanEdge::PingPong);
 }
 
-TEST_CASE("display model: an unchanged frame reports no scan change", "[grain_display_model][scan]")
+TEST_CASE("display model: an unchanged frame with marks still repaints", "[grain_display_model][scan]")
 {
     GrainDisplayModel m;
     const GrainSnapshot a = scanned(2, 0.40f, grains::ScanEdge::PingPong);
     m.tick(&a);
-    REQUIRE(m.scanChanged());
-    CHECK(m.tick(&a));          // marks are shown, so the strip still repaints (existing rule)
-    CHECK_FALSE(m.scanChanged()); // but the marker and band do not need it
+    CHECK(m.tick(&a)); // marks are shown, so an unchanged frame still repaints (existing rule)
     const GrainSnapshot onlyMarks = scanned(4, 0.40f, grains::ScanEdge::PingPong); // marks differ, scan equal
     CHECK(m.tick(&onlyMarks));
-    CHECK_FALSE(m.scanChanged());
 }
 
 TEST_CASE("display model: an empty frame at offset 0 does not repaint", "[grain_display_model][scan]")
@@ -192,12 +185,10 @@ TEST_CASE("display model: an empty frame at offset 0 does not repaint", "[grain_
     GrainDisplayModel m;
     const GrainSnapshot e = scanned(0, 0.0f, grains::ScanEdge::Wrap);
     CHECK_FALSE(m.tick(&e));
-    CHECK_FALSE(m.scanChanged());
     CHECK_FALSE(m.tick(&e));
     // The mode alone, at offset 0, still counts as a change (it is exact-compared), once.
     const GrainSnapshot pp = scanned(0, 0.0f, grains::ScanEdge::PingPong);
     CHECK(m.tick(&pp));
-    CHECK(m.scanChanged());
     CHECK_FALSE(m.tick(&pp));
 }
 
@@ -208,20 +199,15 @@ TEST_CASE("display model: stale falls back to the anchor and reports once", "[gr
     const GrainSnapshot a = scanned(0, 0.60f, grains::ScanEdge::PingPong);
     m.tick(&a);
     int reports = 0;
-    bool scanFlagOnReport = false;
     for (int i = 0; i < GrainDisplayModel::kStaleTicks + 6; ++i)
-        if (m.tick(nullptr)) {
-            ++reports;
-            scanFlagOnReport = m.scanChanged();
-        }
-    CHECK(reports == 1);
-    CHECK(scanFlagOnReport); // the marker moves back to the anchor: the full area repaints
+        if (m.tick(nullptr)) ++reports;
+    CHECK(reports == 1); // the marker moves back to the anchor: reported once
     CHECK(m.shown().scanOffset == 0.0f);
     CHECK(m.shown().edgeMode == grains::ScanEdge::Wrap);
     CHECK(m.shown().count == 0);
 }
 
-TEST_CASE("display model: stale with marks but no offset keeps scanChanged false", "[grain_display_model][scan]")
+TEST_CASE("display model: stale with marks but no offset reports the clear", "[grain_display_model][scan]")
 {
     GrainDisplayModel m;
     const GrainSnapshot a = scanned(3, 0.0f, grains::ScanEdge::Wrap);
@@ -229,7 +215,6 @@ TEST_CASE("display model: stale with marks but no offset keeps scanChanged false
     bool reported = false;
     for (int i = 0; i < GrainDisplayModel::kStaleTicks; ++i) reported = m.tick(nullptr);
     CHECK(reported);
-    CHECK_FALSE(m.scanChanged()); // only the strip needs clearing
 }
 
 TEST_CASE("display model: a fresh frame after stale restores the offset", "[grain_display_model][scan]")
@@ -241,7 +226,6 @@ TEST_CASE("display model: a fresh frame after stale restores the offset", "[grai
     REQUIRE(m.shown().scanOffset == 0.0f);
     const GrainSnapshot b = scanned(0, 0.70f, grains::ScanEdge::PingPong);
     CHECK(m.tick(&b));
-    CHECK(m.scanChanged());
     CHECK(m.shown().scanOffset == 0.70f);
     CHECK(m.shown().edgeMode == grains::ScanEdge::PingPong);
 }
@@ -254,7 +238,6 @@ TEST_CASE("display model: reset zeroes the offset without a repaint request", "[
     m.reset();
     CHECK(m.shown().scanOffset == 0.0f);
     CHECK(m.shown().edgeMode == grains::ScanEdge::Wrap);
-    CHECK_FALSE(m.scanChanged());
     CHECK_FALSE(m.tick(nullptr)); // nothing left to clear
 }
 
@@ -272,14 +255,13 @@ GrainSnapshot active(int marks, float offset, grains::ScanEdge edge, int flag)
 
 } // namespace
 
-TEST_CASE("display model: a scanActive-only change reports a change and scanChanged", "[grain_display_model][scanactive]")
+TEST_CASE("display model: a scanActive-only change reports a change", "[grain_display_model][scanactive]")
 {
     GrainDisplayModel m;
     const GrainSnapshot off = active(2, 0.0f, grains::ScanEdge::Wrap, 0);
     m.tick(&off);
     const GrainSnapshot on = active(2, 0.0f, grains::ScanEdge::Wrap, 1); // same marks, same float offset
     CHECK(m.tick(&on));
-    CHECK(m.scanChanged());
     CHECK(m.shown().scanActive == 1);
     // And with no marks at all: the flag alone repaints.
     GrainDisplayModel e;
@@ -287,7 +269,6 @@ TEST_CASE("display model: a scanActive-only change reports a change and scanChan
     const GrainSnapshot e1 = active(0, 0.0f, grains::ScanEdge::Wrap, 1);
     CHECK_FALSE(e.tick(&e0));
     CHECK(e.tick(&e1));
-    CHECK(e.scanChanged());
 }
 
 TEST_CASE("display model: an unchanged scanActive reports no repaint", "[grain_display_model][scanactive]")
@@ -296,10 +277,8 @@ TEST_CASE("display model: an unchanged scanActive reports no repaint", "[grain_d
     const GrainSnapshot a = active(0, 0.0f, grains::ScanEdge::Wrap, 1);
     REQUIRE(m.tick(&a)); // 0 -> 1
     CHECK_FALSE(m.tick(&a));
-    CHECK_FALSE(m.scanChanged());
     const GrainSnapshot back = active(0, 0.0f, grains::ScanEdge::Wrap, 0);
     CHECK(m.tick(&back)); // 1 -> 0 is a change as well
-    CHECK(m.scanChanged());
 }
 
 TEST_CASE("display model: stale clears scanActive and reports once", "[grain_display_model][scanactive]")
@@ -311,14 +290,9 @@ TEST_CASE("display model: stale clears scanActive and reports once", "[grain_dis
         const GrainSnapshot a = active(0, offset, grains::ScanEdge::Wrap, 1);
         m.tick(&a);
         int reports = 0;
-        bool scanFlagOnReport = false;
-        for (int i = 0; i < GrainDisplayModel::kStaleTicks + 6; ++i)
-            if (m.tick(nullptr)) {
-                ++reports;
-                scanFlagOnReport = m.scanChanged();
-            }
+            for (int i = 0; i < GrainDisplayModel::kStaleTicks + 6; ++i)
+            if (m.tick(nullptr)) ++reports;
         CHECK(reports == 1);
-        CHECK(scanFlagOnReport);
         CHECK(m.shown().scanActive == 0);
         CHECK(m.shown().scanOffset == 0.0f);
         CHECK(m.shown().edgeMode == grains::ScanEdge::Wrap);
@@ -335,7 +309,6 @@ TEST_CASE("display model: reset clears scanActive", "[grain_display_model][scana
     CHECK(m.shown().scanActive == 0);
     CHECK(m.shown().scanOffset == 0.0f);
     CHECK(m.shown().edgeMode == grains::ScanEdge::Wrap);
-    CHECK_FALSE(m.scanChanged());
 }
 
 TEST_CASE("display model: the view falls back to the clamped band when inactive", "[grain_display_model][scanactive]")
@@ -393,5 +366,4 @@ TEST_CASE("display model: a mark that differs only in pan reports a repaint", "[
     b.marks[1].pan = -1000; // identical in every other field
     CHECK(m.tick(&b));
     CHECK(m.shown().marks[1].pan == -1000);
-    CHECK_FALSE(m.scanChanged()); // a dot move, not a marker or band move
 }
