@@ -88,7 +88,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout GrainsAudioProcessor::create
 void GrainsAudioProcessor::prepareToPlay(double sampleRate, int maxBlockSize)
 {
     engine_.prepare(sampleRate, kSeed); // Stopped: a host prepare returns the plugin to Stopped
-    playing_.store(false, std::memory_order_relaxed);
+    playing_.store(false, std::memory_order_relaxed); // unconditional: the host's request, if any, returns next block
+    effectivePlaying_.store(false, std::memory_order_relaxed);
     loader_.retarget(sampleRate); // reissues or reloads off this thread; a no-op when the rate is unchanged
     scratchSize_ = std::max(1, maxBlockSize);
     scratch_.allocate(static_cast<size_t>(scratchSize_), true);
@@ -111,12 +112,32 @@ void GrainsAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         engine_.stopNow(); // a new sample hard-stops with no fade and stays silent until Play
         playing_.store(false, std::memory_order_relaxed);
     }
-    engine_.setPlaying(playing_.load(std::memory_order_relaxed));
     midi.clear(); // MIDI is accepted and ignored in this version
 
     std::array<float, pm::kCount> plain{};
     for (std::size_t i = 0; i < plain.size(); ++i)
         plain[i] = raw_[i]->load(std::memory_order_relaxed);
+
+    // Who drives Play/Stop. Manual never touches the playhead. In Host mode the host's position decides when it
+    // exists; the Standalone player supplies a position that never reports playing, so it does not count as host
+    // info and the buttons keep working there.
+    const auto mode = pm::toTransportMode(plain[static_cast<std::size_t>(pm::Id::TransportMode)]);
+    bool hostInfo = false;
+    bool hostPlaying = false;
+    if (mode == grains::TransportMode::Host && wrapperType != wrapperType_Standalone)
+        if (const auto* head = getPlayHead())
+            if (const auto position = head->getPosition()) {
+                hostInfo = true;
+                hostPlaying = position->getIsPlaying();
+            }
+    const bool effective = grains::transport::effectivePlaying(mode, hostInfo, hostPlaying,
+                                                               playing_.load(std::memory_order_relaxed));
+    // Every block, not only on changes: the gate is level-triggered and ignores repeats (a loop or seek cannot
+    // retrigger it), while stopNow() and prepare() clear its target and a request sent only on an edge would be lost.
+    engine_.setPlaying(effective);
+    effectivePlaying_.store(effective, std::memory_order_relaxed);
+    hostControl_.store(grains::transport::hostControls(mode, hostInfo), std::memory_order_relaxed);
+
     engine_.setParams(pm::toEngineParams(plain));
 
     const int numSamples = buffer.getNumSamples();
@@ -161,8 +182,10 @@ void GrainsAudioProcessor::setStateInformation(const void* data, int sizeInBytes
         {
             auto incoming = juce::ValueTree::fromXml(*xml);
             addMissingParamDefaults(incoming);
+            // Restore always starts Stopped. Cleared before replaceState: a restore from Host to Manual must not
+            // let the audio thread play a block from an old playing_ = true once the new mode is visible.
+            playing_.store(false, std::memory_order_relaxed);
             apvts_.replaceState(incoming);
-            playing_.store(false, std::memory_order_relaxed); // restore always starts Stopped
             const auto ref = grains::SamplePathResolver::restoreRef(
                 prop(apvts_.state, kSamplePath).toStdString(), prop(apvts_.state, kSampleName).toStdString(),
                 prop(apvts_.state, kSampleAnchor).toStdString(), prop(apvts_.state, kSampleRel).toStdString());

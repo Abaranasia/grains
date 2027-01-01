@@ -52,6 +52,8 @@ inline constexpr const char* kScanEdgeSegments[] = {"Wrap", "Ping-pong"};
 inline constexpr const char* kFilterTypeSegments[] = {"Off", "Low", "High", "Band"};
 inline constexpr const char* kInterpolationSegments[] = {"Linear", "Hermite"};
 inline constexpr int kInterpolationSegmentCount = static_cast<int>(std::size(kInterpolationSegments));
+inline constexpr const char* kTransportModeSegments[] = {"Manual", "Host"};
+inline constexpr int kTransportModeSegmentCount = static_cast<int>(std::size(kTransportModeSegments));
 inline constexpr int kScanEdgeSegmentCount = static_cast<int>(std::size(kScanEdgeSegments));
 inline constexpr int kFilterTypeSegmentCount = static_cast<int>(std::size(kFilterTypeSegments));
 } // namespace detail
@@ -65,6 +67,8 @@ inline constexpr std::array<Row, params::kCount> kRows{{
     {Id::Position, Group::Grain, RowKind::Fader, "Position"},
     {Id::PositionJitter, Group::Grain, RowKind::Fader, "Position Jitter"},
     {Id::TimingJitter, Group::Grain, RowKind::Fader, "Timing Jitter"},
+    {Id::TransportMode, Group::Grain, RowKind::Segmented, "Transport", detail::kTransportModeSegments,
+     detail::kTransportModeSegmentCount},
     {Id::Pitch, Group::Pitch, RowKind::Fader, "Pitch"},
     {Id::PitchJitter, Group::Pitch, RowKind::Fader, "Pitch Jitter"},
     {Id::Interpolation, Group::Pitch, RowKind::Segmented, "Interpolation", detail::kInterpolationSegments,

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <grains/EngineParams.h>
+#include <grains/HostTransport.h>
 #include <grains/ParamLimits.h>
 
 #include <array>
@@ -26,6 +27,7 @@ enum class Id : int {
     FilterCutoff,    // Hz, log-like
     FilterResonance, // 0-1, maps to Q 0.707-10
     Interpolation,   // choice: Linear / Hermite
+    TransportMode,   // choice: Manual / Host; not an EngineParams field
     Count
 };
 
@@ -63,6 +65,11 @@ inline constexpr int kInterpolationCount = 2;
 inline constexpr const char* kInterpolationNames[kInterpolationCount] = {"Linear", "Hermite"};
 static_assert(static_cast<int>(InterpolationMode::Linear) == 0 && static_cast<int>(InterpolationMode::Hermite) == 1,
               "saved choice indices follow InterpolationMode");
+inline constexpr int kTransportModeVersionHint = 6; // added after interpolation
+inline constexpr int kTransportModeCount = 2;
+inline constexpr const char* kTransportModeNames[kTransportModeCount] = {"Manual", "Host"};
+static_assert(static_cast<int>(grains::TransportMode::Manual) == 0 && static_cast<int>(grains::TransportMode::Host) == 1,
+              "saved choice indices follow TransportMode");
 } // namespace detail
 
 // Indexed by Id. Ranges and defaults derive from grains::limits and EngineParams{}.
@@ -96,6 +103,8 @@ inline constexpr std::array<Spec, kCount> kSpecs{{
     {"interpolation", "Interpolation", "", 0.0f, static_cast<float>(detail::kInterpolationCount - 1),
      static_cast<float>(static_cast<int>(detail::kDefaults.interpolation)), 1.0f, false,
      detail::kInterpolationVersionHint, detail::kInterpolationCount, detail::kInterpolationNames},
+    {"transportMode", "Transport", "", 0.0f, static_cast<float>(detail::kTransportModeCount - 1), 0.0f, 1.0f, false,
+     detail::kTransportModeVersionHint, detail::kTransportModeCount, detail::kTransportModeNames},
 }};
 
 // Plain value -> [0, 1] knob position. Clamps to [min, max]; NaN is treated as the default.
@@ -153,8 +162,16 @@ inline InterpolationMode toInterpolationMode(float plain) noexcept
     return std::round(plain) == 1.0f ? InterpolationMode::Hermite : InterpolationMode::Linear;
 }
 
+// Choice index -> transport mode: the nearest index, and Manual for NaN, infinities and any other index.
+inline TransportMode toTransportMode(float plain) noexcept
+{
+    if (!std::isfinite(plain)) return TransportMode::Manual;
+    return std::round(plain) == 1.0f ? TransportMode::Host : TransportMode::Manual;
+}
+
 // Plain values (indexed by Id) -> engine parameters, already clamped. Density in (0, kDensityMin)
-// snaps up to kDensityMin; only an exact 0 means "off".
+// snaps up to kDensityMin; only an exact 0 means "off". The TransportMode slot is not read: it is a plugin
+// setting (who drives Play and Stop), not an engine field.
 inline EngineParams toEngineParams(const std::array<float, kCount>& plain) noexcept
 {
     auto at = [&plain](Id id) { return plain[static_cast<std::size_t>(id)]; };
