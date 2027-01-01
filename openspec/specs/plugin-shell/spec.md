@@ -2,7 +2,7 @@
 
 ## Purpose
 
-An opt-in JUCE plugin (VST3 + Standalone) that hosts `grains_core` with 10 automatable parameters, a sample loader, and an editor embedding the generic parameter editor. Output is silent until a sample is loaded; once loaded the engine renders only while Playing. JUCE glue is thin; behaviour is verified manually. Any logic that can be tested offline lives in `parameter-mapping` and `sample-source`.
+An opt-in JUCE plugin (VST3 + Standalone) that hosts `grains_core` with 14 automatable parameters, a sample loader, and an editor hosting the custom controls panel (`controls-panel`). Output is silent until a sample is loaded; once loaded the engine renders only while Playing. JUCE glue is thin; behaviour is verified manually. Any logic that can be tested offline lives in `parameter-mapping` and `sample-source`.
 
 Test-layer legend: **[Manual]** = manual verification (no automated coverage; JUCE glue). **[Catch2]** = automated.
 
@@ -158,22 +158,7 @@ The processor MUST create an `AudioProcessorValueTreeState` whose parameters are
 - Then the allocation count is 0 (core part; the processor call site is verified by review)
 
 ### R-PS-6 Editor
-The plugin MUST provide a custom editor that embeds `juce::GenericAudioProcessorEditor`, showing all 14 parameters, together with the sample-loader UI defined in `sample-source` (Load button, drag-and-drop, file/status label), a Play button and a Stop button, and the waveform/position view defined in `waveform-display` (`WaveformView` above the generic editor). The top bar (40 px) MUST contain, in order, the Load button (100 px), the Play button (about 64 px), the Stop button (about 64 px), and the status label. Play and Stop MUST be two toggle buttons in one radio group that reflect the processor's Play/Stop state, MUST be disabled until a sample has loaded successfully, MUST be enabled on a successful load, and MUST show Stop as selected after every load or restore. The editor MUST sync the buttons to the processor's Play/Stop state and loaded-sample state with a 10 Hz editor timer plus the existing change callback (which syncs immediately); button toggle and enabled states MUST be updated only on change and without sending notifications, so a sync never triggers a Play/Stop request. The editor MUST NOT add global keyboard shortcuts, pause/resume, or any other transport control. The editor window MUST have a fixed size, sized so that all 14 parameter controls (including `scan`, the `scanEdge` choice control and the three filter controls) are fully visible and not clipped. MIDI note handling and any other custom parameter UI MUST NOT be provided. The set of parameters MUST remain exactly the 14 of R-PS-3; the waveform view only drives the existing `position` parameter and MUST NOT add parameters.
-#### Scenario: Editor lists 14 controls, load UI, transport and waveform view [Manual]
-- Given the Standalone launched
-- When the editor window opens
-- Then it shows the waveform view above 14 parameter controls (including `scan`, a `scanEdge` choice and the three filter controls) labelled with the table display names, all fully visible, a Load button, Play and Stop buttons, and a file/status label
-
-#### Scenario: Parameter count unchanged by the UI [Manual]
-- Given the plugin with the waveform view and the Play/Stop buttons
-- When its parameter list is enumerated
-- Then there are exactly 14 parameters with the table IDs (R-PS-3)
-
-#### Scenario: Fixed window size [Manual]
-- Given the editor open
-- When the user attempts to resize it
-- Then the size does not change
-
+The plugin MUST provide a custom editor that hosts the controls panel defined in `controls-panel` (all 14 parameters, in groups, as faders and segmented controls), together with the sample-loader UI defined in `sample-source` (Load button, drag-and-drop, file/status label), a Play button and a Stop button, and the waveform/position view defined in `waveform-display` (`WaveformView` above the controls panel). The editor MUST NOT embed `juce::GenericAudioProcessorEditor`. The top bar (40 px) MUST contain, in order, the Load button (100 px), the Play button (about 64 px), the Stop button (about 64 px), and the status label. Play and Stop MUST be two toggle buttons in one radio group that reflect the processor's Play/Stop state, MUST be disabled until a sample has loaded successfully, MUST be enabled on a successful load, and MUST show Stop as selected after every load or restore. The editor MUST sync the buttons to the processor's Play/Stop state and loaded-sample state with a 10 Hz editor timer plus the existing change callback (which syncs immediately); button toggle and enabled states MUST be updated only on change and without sending notifications, so a sync never triggers a Play/Stop request. The editor MUST NOT add global keyboard shortcuts, pause/resume, or any other transport control. The editor window MUST have a fixed size: 760 px wide, and tall enough for the top bar (40 px), the waveform view (180 px, `waveform-display` R-WD-4) and the controls panel, whose height is computed from the layout table (`controls-panel` R-CP-4); the window MUST NOT be derived from the parameter count or from any generic editor. All 14 parameter controls (including `scan`, the `scanEdge` segmented control and the three filter controls) MUST be fully visible and not clipped, with no scrolling. MIDI note handling MUST NOT be provided, and no parameter UI other than the controls panel and the waveform view MUST be provided. The set of parameters MUST remain exactly the 14 of R-PS-3; the controls panel and the waveform view only drive existing parameters and MUST NOT add parameters.
 #### Scenario: Buttons disabled before load [Manual]
 - Given the Standalone launched with no sample
 - When the editor is inspected
@@ -208,6 +193,31 @@ The plugin MUST provide a custom editor that embeds `juce::GenericAudioProcessor
 - Given the processor stopped by a prepare or state restore while the editor is open
 - When the editor timer (10 Hz) next fires or the change callback runs
 - Then the Stop button shows as selected within 100 ms, without triggering a Play/Stop request
+
+#### Scenario: Editor shows the panel, load UI, transport and waveform view [Manual]
+- Given the Standalone launched
+- When the editor window opens
+- Then it shows the waveform view above the controls panel with all 14 parameters (including `scan`, a `scanEdge` segmented control and the three filter controls) labelled with the panel's short labels, all fully visible without scrolling, a Load button, Play and Stop buttons, and a file/status label, and no generic parameter list
+
+#### Scenario: Fixed window size from constants and the table [Manual]
+- Given the editor open
+- When the user attempts to resize it
+- Then the size does not change, the width is 760 px, and the height equals 40 px plus 180 px plus the panel height from the layout table
+
+#### Scenario: Editor height does not depend on the parameter count formula [Catch2]
+- Given the core geometry for the real table
+- When the panel height is read
+- Then it is the value derived from the table (`controls-panel` R-CP-4), and a test table with an extra row yields a taller panel, so the editor height is never a function of `params::kCount` alone
+
+#### Scenario: Parameter count unchanged by the UI [Manual]
+- Given the plugin with the controls panel, the waveform view and the Play/Stop buttons
+- When its parameter list is enumerated
+- Then there are exactly 14 parameters with the table IDs (R-PS-3), and the host shows its usual parameter strings
+
+#### Scenario: Repeated editor open and close [Manual]
+- Given the Standalone running
+- When the editor is closed and reopened several times
+- Then no assertion fires and no leak report appears on exit
 
 ### R-PS-7 State persistence
 `getStateInformation` / `setStateInformation` MUST save and restore the APVTS state, including the loaded sample's reference properties (`samplePath`, `sampleName`, and, when anchored, `sampleAnchor` and `sampleRel`; see `sample-source` R-SS-8), so parameter values and the loaded file survive a host session reload, including after the sample folder or the user account changed; a restored reference MUST be reloaded asynchronously. State saved by the previous format (absolute path only) MUST still restore. State saved before `scan` existed MUST restore with `scan` at 0. State saved before `scanEdge` existed MUST restore with `scanEdge` at `Wrap`. State saved before the filter existed (11 parameter values, no `filterType`, `filterCutoff`, `filterResonance`) MUST still restore with `filterType` Off, `filterCutoff` 1000 Hz and `filterResonance` 0, regardless of the in-memory values held before the restore (a missing parameter MUST be reset to its table default, not left stale). A state that contains the filter parameters MUST restore the saved values. Invalid or empty state data MUST be ignored without crashing. Older builds that do not know the filter ids MUST ignore them in saved state (rollback safety).
@@ -285,7 +295,7 @@ The plugin MUST provide a custom editor that embeds `juce::GenericAudioProcessor
 - Then `processBlock` performs no allocation, lock, I/O, or buffer free and audio continues from the current source
 
 ## Out of scope (explicit)
-MIDI note handling and gating, custom parameter UI (beyond the waveform/position view), recent files, embedded audio in state, runtime (pitch-shift) aliasing fixes, interpolator or oversampling changes in `processBlock`, removal of the engine's source-rate compensation, AU, presets, lookahead limiting and any user-adjustable ceiling or drive, plugin CI job, FetchContent JUCE fallback, following the host transport, pause/resume, natural tail on Stop, automatable or persisted Play state, keyboard shortcuts, and MIDI gating of the transport.
+MIDI note handling and gating, recent files, embedded audio in state, runtime (pitch-shift) aliasing fixes, interpolator or oversampling changes in `processBlock`, removal of the engine's source-rate compensation, AU, presets, lookahead limiting and any user-adjustable ceiling or drive, plugin CI job, FetchContent JUCE fallback, following the host transport, pause/resume, natural tail on Stop, automatable or persisted Play state, keyboard shortcuts, and MIDI gating of the transport.
 
 ## Assumptions (pending user confirmation)
 Placeholder metadata (company "Grains", 4-char codes); output is bounded to |y| < 1.0 by a fixed soft limiter in the engine with no user control, and after a sample is loaded the plugin starts Stopped and renders only while Playing (the Play/Stop state is not persisted); the sample reference (absolute path, name, and an optional anchor-relative path) is stored in state, and the absolute path is still written; JUCE licensing (AGPLv3 vs commercial) is the user's distribution decision.
@@ -294,3 +304,4 @@ Placeholder metadata (company "Grains", 4-char codes); output is bounded to |y| 
 - (scan-edge-modes) Processor-level automated tests do not exist; choice-parameter creation, combo box display and state restore are verified manually.
 - (output-filter) Processor-level automated tests do not exist; choice and skewed parameter creation, combo box display and state restore are verified manually.
 - (output-filter) Pre-filter state restore uses the table default 1000 Hz for cutoff (not 20 kHz), per the orchestrator decision.
+- (controls-layout) The host keeps its own parameter strings; they are not changed by the panel.

@@ -118,25 +118,29 @@ Files: `Source/plugin/PluginEditor.h`, `PluginEditor.cpp`.
 
 ## Phase 9: Manual verification (Standalone, then a VST3 host)
 
-- [ ] 9.1 All 14 rows visible, no scrolling or clipping, window never resizes (R-CP-4, R-PS-6).
-- [ ] 9.2 Dragging each fader changes its parameter and value text; typing is not possible (R-CP-5, R-CP-6).
-- [ ] 9.3 Double-click resets a fader to its default; the mouse wheel moves the fader under the pointer (R-CP-6).
-- [ ] 9.4 Host records automation from faders and segments, and shows its usual strings (seven decimals, `Lowpass`); arrow keys on a focused fader record one gesture, not many (R-CP-6, R-CP-9).
-- [ ] 9.5 Automation playback moves faders and segments without writing back (R-CP-7).
-- [ ] 9.6 Tab order follows the layout; Space and Enter select a focused segment; clicking a control does not take the host's Space shortcut (R-CP-6, R-CP-7).
-- [ ] 9.7 Value labels show correct text on first open (explicit refresh) and after reopening the editor (R-CP-6).
-- [ ] 9.8 Waveform, marker, band, dots and top bar look and behave as before, apart from the extra width and 180 px height (R-WD-4).
-- [ ] 9.9 Open and close the editor repeatedly: no assertion or leak report (look-and-feel lifetime, R-CP-8).
-- [ ] 9.10 Dark panel beside the unchanged bar and waveform is visually acceptable; minimum text 11 px legible (R-CP-8).
+- [x] 9.1 All 14 rows visible, no scrolling or clipping, window never resizes (R-CP-4, R-PS-6).
+- [x] 9.2 Dragging each fader changes its parameter and value text; typing is not possible (R-CP-5, R-CP-6).
+- [x] 9.3 Double-click resets a fader to its default; the mouse wheel moves the fader under the pointer (R-CP-6).
+- [x] 9.4 Host records automation from faders and segments, and shows its usual strings (seven decimals, `Lowpass`); arrow keys on a focused fader record one gesture, not many (R-CP-6, R-CP-9).
+- [x] 9.5 Automation playback moves faders and segments without writing back (R-CP-7).
+- [x] 9.6 Tab order follows the layout; Space and Enter select a focused segment; clicking a control does not take the host's Space shortcut (R-CP-6, R-CP-7).
+- [x] 9.7 Value labels show correct text on first open (explicit refresh) and after reopening the editor (R-CP-6).
+- [x] 9.8 Waveform, marker, band, dots and top bar look and behave as before, apart from the extra width and 180 px height (R-WD-4).
+- [x] 9.9 Open and close the editor repeatedly: no assertion or leak report (look-and-feel lifetime, R-CP-8).
+- [x] 9.10 Dark panel beside the unchanged bar and waveform is visually acceptable; minimum text 11 px legible (R-CP-8).
 
 ## Phase 10: Review gates
 
 - [x] 10.1 Approx audit: `rg "Approx\(" tests/test_controls_layout.cpp tests/test_grain_lane.cpp`: every hit has `.epsilon(0)` before `.margin(`, or uses `WithinAbs`.
 - [x] 10.2 Gate: Debug 485 plus new tests and Release 490 plus new tests all green; no existing test edited apart from the 5.3 comment; core stays JUCE-free; Release plugin build (Standalone and VST3) clean.
-- [ ] 10.3 Merge note for the PR description: when #26 (commit 90434f1, `feat/scan-edge-modes`) merges, keep this change's `setSize` and delete `kParamRowHeight`, `kParamListSlack` and `paramListHeight` by hand (constants may merge silently); search `Source/plugin` for all three. Also state ~1,000 code and tests plus documents vs the 800 budget, with the `size:exception` rationale.
+- [x] 10.3 Merge note for the PR description: when #26 (commit 90434f1, `feat/scan-edge-modes`) merges, keep this change's `setSize` and delete `kParamRowHeight`, `kParamListSlack` and `paramListHeight` by hand (constants may merge silently); search `Source/plugin` for all three. Also state ~1,000 code and tests plus documents vs the 800 budget, with the `size:exception` rationale.
 
 ## Phase 11: Archive items (for sdd-archive, not code)
 
-- [ ] 11.1 Sync into main specs: new `controls-panel` spec (R-CP-1..9); `plugin-shell` R-PS-6 plus its out-of-scope note and Purpose wording; `waveform-display` R-WD-4 wording only.
-- [ ] 11.2 Archive order: `scan-edge-modes`, `wrap-jitter`, `output-filter`, `grain-lanes` deltas first (this change builds on the `output-filter` R-PS-6 and `grain-lanes` R-WD-4 deltas), then `controls-layout`.
-- [ ] 11.3 Record in the archive note: waveform height 140 to 180 and the 760 px width; mouse wheel now moves faders; values are read-only text; known cosmetic differences with host strings; open risks (host may take Space first, scan below 0.005 reads 0.00, arrow step is 1% of range).
+- [x] 11.1 Sync into main specs: new `controls-panel` spec (R-CP-1..9); `plugin-shell` R-PS-6 plus its out-of-scope note and Purpose wording; `waveform-display` R-WD-4 wording only.
+- [x] 11.2 Archive order: `scan-edge-modes`, `wrap-jitter`, `output-filter`, `grain-lanes` deltas first (this change builds on the `output-filter` R-PS-6 and `grain-lanes` R-WD-4 deltas), then `controls-layout`.
+- [x] 11.3 Record in the archive note: waveform height 140 to 180 and the 760 px width; mouse wheel now moves faders; values are read-only text; known cosmetic differences with host strings; open risks (host may take Space first, scan below 0.005 reads 0.00, arrow step is 1% of range).
+
+## Archive-time reconciliation
+
+Manual checks were run and passed by the user; native review was approved; the spec-sync and archive tasks were completed by sdd-archive. 14 previously unchecked boxes were ticked at archive time.
