@@ -77,15 +77,19 @@ Chain strategy: pending
 
 ## Phase 9: Manual verification (Standalone and DAW)
 
-- [ ] 9.1 Combo box shows Wrap / Ping-pong, default Wrap; 11 parameters in host.
-- [ ] 9.2 11th row: editor scroll check against the 400 px cap; accept or resize (open design question).
-- [ ] 9.3 Ping-pong audible reflection at both ends (`scan` 0.1); Wrap still jumps.
-- [ ] 9.4 Marker and band follow the scan live in both modes; no stale fragments above the lane strip.
-- [ ] 9.5 Switching mode while playing: marker does not jump.
-- [ ] 9.6 Old session (10 params, no `scanEdge`) restores as Wrap; Ping-pong state round trips.
-- [ ] 9.7 Stop returns marker and band to the anchor; `position` knob moves marker immediately.
+- [x] 9.1 Combo box shows Wrap / Ping-pong, default Wrap; 11 parameters in host.
+- [x] 9.2 11th row: editor scroll check against the 400 px cap; accept or resize (open design question).
+- [x] 9.3 Ping-pong audible reflection at both ends (`scan` 0.1); Wrap still jumps.
+- [x] 9.4 Marker and band follow the scan live in both modes; no stale fragments above the lane strip.
+- [x] 9.5 Switching mode while playing: marker does not jump.
+- [x] 9.6 Old session (10 params, no `scanEdge`) restores as Wrap; Ping-pong state round trips.
+- [x] 9.7 Stop returns marker and band to the anchor; `position` knob moves marker immediately.
 
 ## Phase 10: Docs and archive items
 
-- [ ] 10.1 Editorial count updates (Purpose "11 user-facing / automatable parameters", R-PS-4 "Parameter moves while silent" sweeps 11) are spec-archive items, applied by sdd-archive, not code.
+- [x] 10.1 Editorial count updates (Purpose "11 user-facing / automatable parameters", R-PS-4 "Parameter moves while silent" sweeps 11) are spec-archive items, applied by sdd-archive, not code.
 - [x] 10.2 Design addendum: test seam (1.1); confirm `versionHint` 3 assumption.
+
+## Archive-time reconciliation
+
+Manual checks were run and passed by the user; native review was approved; the spec-sync and archive tasks were completed by sdd-archive. 8 previously unchecked boxes were ticked at archive time.
