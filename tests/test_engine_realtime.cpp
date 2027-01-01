@@ -538,3 +538,43 @@ TEST_CASE("realtime: PP render is allocation-free with the mode toggled", "[real
     CHECK(allocs == 0);
     CHECK(peak > kSoundThreshold);
 }
+
+// R-GR-12 wrap-jitter: the jitter wrap is plain float and double arithmetic. Wrap with an active offset
+// and the largest jitter (every second sum leaves [0, 1]) allocates nothing, snapshots included.
+TEST_CASE("realtime: Wrap-jitter render is allocation-free", "[realtime][scan][wrapjitter]")
+{
+    const SampleBuffer src(grains_test::noise(96000, 5), grains_test::noise(96000, 6), kSr);
+    GranularEngine e;
+    e.prepare(kSr, 1, grains::InitialTransport::Playing);
+    e.setSource(&src);
+    EngineParams p;
+    p.density = 80.0f;
+    p.grainSizeMs = 60.0f;
+    p.position = 0.95f;
+    p.positionJitter = 1.0f;
+    p.timingJitter = 0.3f;
+    p.scan = 1.0f;
+    p.scanEdge = grains::ScanEdge::Wrap;
+    e.setParams(p);
+    constexpr int kBlock = 256;
+    std::vector<float> l(kBlock), r(kBlock);
+    float* const pl = l.data();
+    float* const pr = r.data();
+    grains::GrainSnapshot snapshot;
+    float peak = 0.0f;
+    int activeFrames = 0;
+    std::size_t allocs = 0;
+    {
+        AllocationScope scope;
+        for (int i = 0; i < 400; ++i) {
+            e.process(pl, pr, kBlock);
+            e.snapshotGrains(snapshot);
+            activeFrames += snapshot.scanActive;
+            for (int k = 0; k < kBlock; ++k) peak = std::max({peak, std::abs(pl[k]), std::abs(pr[k])});
+        }
+        allocs = scope.count();
+    }
+    CHECK(allocs == 0);
+    CHECK(peak > kSoundThreshold);
+    CHECK(activeFrames == 400); // the wrap branch was live for every block
+}

@@ -141,8 +141,11 @@ void GranularEngine::snapshotGrains(GrainSnapshot& out) const noexcept
     out.version = GrainSnapshot::kVersion;
     out.count = 0;
     // Reduced in double before narrowing, so a long scan keeps float precision. Filled before the
-    // no-source return: the offset is reported whether or not any grain is active.
-    out.scanOffset = static_cast<float>(scan::reduceMod2(offsetAt(elapsed_)));
+    // no-source return: the offset is reported whether or not any grain is active. scanActive is the
+    // exact double test spawn uses, not derived from the reduced float.
+    const double off = offsetAt(elapsed_);
+    out.scanOffset = static_cast<float>(scan::reduceMod2(off));
+    out.scanActive = off != 0.0 ? 1 : 0;
     out.edgeMode = params_.scanEdge;
     if (source_ == nullptr) return; // setSource and prepare reset the pool, so it is empty here too
 
@@ -186,10 +189,11 @@ void GranularEngine::spawn(std::int64_t at) noexcept
     const int frames = src.numFrames();
 
     const double offset = offsetAt(at);
-    // Fold before the jitter clamp. At offset 0 the anchor is used untouched (scan 0 is bit-identical).
+    // Fold before the jitter. At offset 0 the anchor is used untouched (scan 0 is bit-identical).
     const float anchor = offset == 0.0 ? params_.position
                                        : static_cast<float>(scan::fold(static_cast<double>(params_.position) + offset, params_.scanEdge));
-    const float posNorm = limits::sanitizeUnit(anchor + params_.positionJitter * posDraw, 0.5f);
+    // The jitter wraps across the ends in Wrap with a non-zero offset and clamps otherwise (R-GR-12).
+    const float posNorm = scan::jitteredStart(anchor, params_.positionJitter, posDraw, params_.scanEdge, offset != 0.0);
     double start = static_cast<double>(posNorm) * static_cast<double>(frames - 1);
 
     const float semis = limits::detail::clampTo(params_.pitchSemitones + params_.pitchJitterSemitones * pitchDraw,
