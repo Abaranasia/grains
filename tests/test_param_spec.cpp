@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <grains/ParamSpec.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -10,18 +12,23 @@
 #include <string>
 
 using namespace grains;
+using Catch::Matchers::WithinAbs;
 namespace pm = grains::params;
 
-TEST_CASE("param spec: eleven stable, unique, ordered ids, scanEdge last", "[param]")
+TEST_CASE("param spec: fourteen stable, unique, ordered ids, filter rows last", "[param]")
 {
-    static_assert(pm::kCount == 11);
-    CHECK(pm::kSpecs.size() == 11);
+    static_assert(pm::kCount == 14);
+    CHECK(pm::kSpecs.size() == 14);
     static_assert(static_cast<int>(pm::Id::Scan) == 9);
     static_assert(static_cast<int>(pm::Id::ScanEdge) == 10);
+    static_assert(static_cast<int>(pm::Id::FilterType) == 11);
+    static_assert(static_cast<int>(pm::Id::FilterCutoff) == 12);
+    static_assert(static_cast<int>(pm::Id::FilterResonance) == 13);
 
     const char* const expected[pm::kCount] = {"grainSize", "density",     "position",
                                               "positionJitter", "pitch", "pitchJitter",
-                                              "timingJitter", "panSpread", "gain", "scan", "scanEdge"};
+                                              "timingJitter", "panSpread", "gain", "scan", "scanEdge",
+                                              "filterType", "filterCutoff", "filterResonance"};
     for (int i = 0; i < pm::kCount; ++i) {
         INFO("index " << i);
         CHECK(std::string(pm::kSpecs[static_cast<std::size_t>(i)].id) == expected[i]);
@@ -53,6 +60,15 @@ TEST_CASE("param spec: ranges and defaults come from limits", "[param]")
     CHECK(at(pm::Id::Scan).max == limits::kScanMax);
     CHECK(at(pm::Id::Scan).def == EngineParams{}.scan);
     CHECK(at(pm::Id::Scan).def == 0.0f);
+    CHECK(at(pm::Id::FilterCutoff).min == limits::kFilterCutoffMin);
+    CHECK(at(pm::Id::FilterCutoff).max == limits::kFilterCutoffMax);
+    CHECK(at(pm::Id::FilterCutoff).def == limits::kFilterCutoffDefault);
+    CHECK(at(pm::Id::FilterCutoff).def == EngineParams{}.filterCutoffHz);
+    CHECK(at(pm::Id::FilterResonance).min == 0.0f);
+    CHECK(at(pm::Id::FilterResonance).max == 1.0f);
+    CHECK(at(pm::Id::FilterResonance).def == EngineParams{}.filterResonance);
+    CHECK(at(pm::Id::FilterType).min == 0.0f);
+    CHECK(at(pm::Id::FilterType).max == static_cast<float>(kFilterTypeCount - 1));
 
     for (const auto& spec : s) {
         INFO(spec.id);
@@ -79,6 +95,9 @@ TEST_CASE("param spec: table defaults equal EngineParams{}", "[param]")
     CHECK(d(pm::Id::Gain) == e.gain);
     CHECK(d(pm::Id::Scan) == e.scan);
     CHECK(d(pm::Id::ScanEdge) == static_cast<float>(static_cast<int>(e.scanEdge)));
+    CHECK(d(pm::Id::FilterType) == static_cast<float>(static_cast<int>(e.filterType)));
+    CHECK(d(pm::Id::FilterCutoff) == e.filterCutoffHz);
+    CHECK(d(pm::Id::FilterResonance) == e.filterResonance);
 }
 
 // R-PM-1 "Existing IDs and order unchanged": the first ten entries keep their release identity.
@@ -91,6 +110,95 @@ TEST_CASE("param spec: existing 10 ids unchanged", "[param]")
         CHECK(std::string(pm::kSpecs[i].id) == released[i]);
         CHECK(pm::kSpecs[i].choices == 0); // the earlier slots are all continuous
     }
+}
+
+// R-PM-1 "Existing IDs and order unchanged": the first eleven entries keep their identity.
+TEST_CASE("param spec: first eleven ids and order unchanged", "[param]")
+{
+    const char* const released[11] = {"grainSize", "density", "position", "positionJitter", "pitch", "pitchJitter",
+                                      "timingJitter", "panSpread", "gain", "scan", "scanEdge"};
+    for (std::size_t i = 0; i < 11; ++i) {
+        INFO("index " << i);
+        CHECK(std::string(pm::kSpecs[i].id) == released[i]);
+    }
+}
+
+// R-PM-1 "Version hint": the hint-1 parameters are the original nine; the filter ids carry 4.
+TEST_CASE("param spec: versionHint is 4 and the hint-1 loop excludes the new ids", "[param]")
+{
+    int maxHint = 0;
+    for (std::size_t i = 0; i < pm::kSpecs.size(); ++i) maxHint = std::max(maxHint, pm::kSpecs[i].versionHint);
+    CHECK(maxHint == 4);
+    for (std::size_t i = 0; i < 9; ++i) {
+        INFO(pm::kSpecs[i].id);
+        CHECK(pm::kSpecs[i].versionHint == 1);
+    }
+    CHECK(pm::kSpecs[static_cast<std::size_t>(pm::Id::Scan)].versionHint == 2);
+    CHECK(pm::kSpecs[static_cast<std::size_t>(pm::Id::ScanEdge)].versionHint == 3);
+    for (const pm::Id id : {pm::Id::FilterType, pm::Id::FilterCutoff, pm::Id::FilterResonance}) {
+        INFO(pm::kSpecs[static_cast<std::size_t>(id)].id);
+        CHECK(pm::kSpecs[static_cast<std::size_t>(id)].versionHint == 4);
+    }
+}
+
+// R-PM-1 "Filter entries".
+TEST_CASE("param spec: filter entries have the specified kinds, labels, ranges and skews", "[param]")
+{
+    const auto& type = pm::kSpecs[static_cast<std::size_t>(pm::Id::FilterType)];
+    CHECK(std::string(type.id) == "filterType");
+    CHECK(std::strlen(type.name) > 0);
+    CHECK(type.choices == 4);
+    CHECK(type.choices == kFilterTypeCount);
+    REQUIRE(type.choiceNames != nullptr);
+    CHECK(std::string(type.choiceNames[0]) == "Off");
+    CHECK(std::string(type.choiceNames[1]) == "Lowpass");
+    CHECK(std::string(type.choiceNames[2]) == "Highpass");
+    CHECK(std::string(type.choiceNames[3]) == "Bandpass");
+    CHECK(type.min == 0.0f);
+    CHECK(type.max == 3.0f);
+    CHECK(type.def == 0.0f);
+    CHECK(type.skew == 1.0f);
+    CHECK_FALSE(type.symmetric);
+
+    const auto& cutoff = pm::kSpecs[static_cast<std::size_t>(pm::Id::FilterCutoff)];
+    CHECK(std::string(cutoff.id) == "filterCutoff");
+    CHECK(std::string(cutoff.unit) == "Hz");
+    CHECK(cutoff.choices == 0);
+    CHECK(cutoff.choiceNames == nullptr);
+    CHECK(cutoff.min == 20.0f);
+    CHECK(cutoff.max == 20000.0f);
+    CHECK(cutoff.def == 1000.0f);
+    CHECK(cutoff.skew < 1.0f);
+    CHECK(cutoff.skew > 0.0f);
+    CHECK_FALSE(cutoff.symmetric);
+
+    const auto& res = pm::kSpecs[static_cast<std::size_t>(pm::Id::FilterResonance)];
+    CHECK(std::string(res.id) == "filterResonance");
+    CHECK(res.choices == 0);
+    CHECK(res.choiceNames == nullptr);
+    CHECK(res.min == 0.0f);
+    CHECK(res.max == 1.0f);
+    CHECK(res.def == 0.0f);
+    CHECK(res.skew == 1.0f);
+
+    for (std::size_t i = 0; i < 11; ++i) CHECK(pm::kSpecs[i].versionHint < 4);
+}
+
+// R-PM-1 "Cutoff skew is log-like": the knob centre sits well below the arithmetic midpoint (10010 Hz),
+// near the geometric midpoint of the audible range, and 1 kHz survives the normalised round trip.
+TEST_CASE("param spec: cutoff skew is log-like and 1 kHz round-trips", "[param]")
+{
+    const auto& cutoff = pm::kSpecs[static_cast<std::size_t>(pm::Id::FilterCutoff)];
+    const float centre = pm::fromNormalised(cutoff, 0.5f);
+    CHECK(centre < 0.5f * (cutoff.min + cutoff.max));
+    CHECK(centre < 1010.0f);
+    CHECK(centre > 980.0f);
+    const float n1k = pm::toNormalised(cutoff, 1000.0f);
+    CHECK(n1k > 0.49f);
+    CHECK(n1k < 0.51f);
+    CHECK_THAT(static_cast<double>(pm::fromNormalised(cutoff, n1k)), WithinAbs(1000.0, 0.05));
+    // Finer at the low end: the first quarter of the control covers less than 150 Hz.
+    CHECK(pm::fromNormalised(cutoff, 0.25f) < 150.0f);
 }
 
 // R-PM-1 "Scan edge is an appended two-way choice".
@@ -202,10 +310,9 @@ TEST_CASE("param spec: scan is symmetric about the centre of the control", "[par
     CHECK(scan.versionHint == 2);
     CHECK(std::string(scan.unit) == "len/s");
     for (std::size_t i = 0; i < pm::kCount; ++i)
-        if (i != static_cast<std::size_t>(pm::Id::Scan) && i != static_cast<std::size_t>(pm::Id::ScanEdge)) {
+        if (i != static_cast<std::size_t>(pm::Id::Scan)) {
             INFO(pm::kSpecs[i].id);
             CHECK_FALSE(pm::kSpecs[i].symmetric);
-            CHECK(pm::kSpecs[i].versionHint == 1);
         }
 
     // The 0 default sits at the exact centre, and the centre maps back to exactly 0.
@@ -271,6 +378,9 @@ void checkSame(const EngineParams& a, const EngineParams& b)
     CHECK(a.gain == b.gain);
     CHECK(a.scan == b.scan);
     CHECK(a.scanEdge == b.scanEdge);
+    CHECK(a.filterType == b.filterType);
+    CHECK(a.filterCutoffHz == b.filterCutoffHz);
+    CHECK(a.filterResonance == b.filterResonance);
 }
 } // namespace
 
@@ -281,7 +391,7 @@ TEST_CASE("param map: defaults give EngineParams{}", "[param]")
 
 TEST_CASE("param map: each slot routes to its own field", "[param]")
 {
-    const Plain p{50.0f, 100.0f, 0.1f, 0.2f, 7.0f, 3.0f, 0.3f, 0.4f, 1.5f, -0.6f, 1.0f};
+    const Plain p{50.0f, 100.0f, 0.1f, 0.2f, 7.0f, 3.0f, 0.3f, 0.4f, 1.5f, -0.6f, 1.0f, 2.0f, 440.0f, 0.65f};
     const EngineParams e = pm::toEngineParams(p);
     CHECK(e.grainSizeMs == 50.0f);
     CHECK(e.density == 100.0f);
@@ -294,6 +404,9 @@ TEST_CASE("param map: each slot routes to its own field", "[param]")
     CHECK(e.gain == 1.5f);
     CHECK(e.scan == -0.6f);
     CHECK(e.scanEdge == ScanEdge::PingPong);
+    CHECK(e.filterType == FilterType::Highpass);
+    CHECK_THAT(static_cast<double>(e.filterCutoffHz), WithinAbs(440.0, 1e-6));
+    CHECK_THAT(static_cast<double>(e.filterResonance), WithinAbs(0.65, 1e-6));
 }
 
 // R-PM-3 "Scan edge index mapping": rounded to the nearest index; anything outside 0 and 1 is Wrap.
@@ -316,6 +429,54 @@ TEST_CASE("param map: scan edge index mapping", "[param]")
         // R-PM-3 "Invalid edge never reaches the engine as a third mode".
         CHECK(e.scanEdge == e.clamped().scanEdge);
         CHECK((e.scanEdge == ScanEdge::Wrap || e.scanEdge == ScanEdge::PingPong));
+    }
+}
+
+// R-PM-3 "Filter type index mapping": rounded to the nearest index; anything outside 0..3 is Off.
+TEST_CASE("param map: filter type index mapping", "[param]")
+{
+    struct Case {
+        float in;
+        FilterType out;
+    };
+    const Case cases[] = {{0.0f, FilterType::Off},       {1.0f, FilterType::Lowpass},  {2.0f, FilterType::Highpass},
+                          {3.0f, FilterType::Bandpass},  {1.4f, FilterType::Lowpass},  {2.6f, FilterType::Bandpass},
+                          {4.0f, FilterType::Off},       {-1.0f, FilterType::Off},     {1.0e9f, FilterType::Off},
+                          {kInf, FilterType::Off},       {-kInf, FilterType::Off},     {kNaN, FilterType::Off}};
+    for (const Case& c : cases) {
+        INFO("in=" << c.in);
+        Plain p = defaults();
+        p[static_cast<std::size_t>(pm::Id::FilterType)] = c.in;
+        const EngineParams e = pm::toEngineParams(p);
+        CHECK(e.filterType == c.out);
+        // R-PM-3 "Invalid modes never reach the engine": the mapped value is already valid and stable.
+        CHECK(e.filterType == e.clamped().filterType);
+        CHECK(static_cast<int>(e.filterType) >= 0);
+        CHECK(static_cast<int>(e.filterType) < kFilterTypeCount);
+        checkSame(e, e.clamped());
+    }
+}
+
+// R-PM-3 "Cutoff and resonance sanitising": non-finite means the default, finite clamps into range.
+TEST_CASE("param map: cutoff and resonance sanitising", "[param]")
+{
+    struct Case {
+        float in, out;
+    };
+    const Case cutoffs[] = {{5.0f, 20.0f}, {1.0e9f, 20000.0f}, {kNaN, 1000.0f}, {kInf, 1000.0f}, {-kInf, 1000.0f},
+                            {440.0f, 440.0f}, {20.0f, 20.0f}, {20000.0f, 20000.0f}};
+    for (const Case& c : cutoffs) {
+        INFO("cutoff in=" << c.in);
+        Plain p = defaults();
+        p[static_cast<std::size_t>(pm::Id::FilterCutoff)] = c.in;
+        CHECK_THAT(static_cast<double>(pm::toEngineParams(p).filterCutoffHz), WithinAbs(static_cast<double>(c.out), 1e-6));
+    }
+    const Case resonances[] = {{-1.0f, 0.0f}, {2.0f, 1.0f}, {kNaN, 0.0f}, {kInf, 0.0f}, {-kInf, 0.0f}, {0.4f, 0.4f}, {1.0f, 1.0f}};
+    for (const Case& c : resonances) {
+        INFO("resonance in=" << c.in);
+        Plain p = defaults();
+        p[static_cast<std::size_t>(pm::Id::FilterResonance)] = c.in;
+        CHECK_THAT(static_cast<double>(pm::toEngineParams(p).filterResonance), WithinAbs(static_cast<double>(c.out), 1e-6));
     }
 }
 
@@ -352,6 +513,8 @@ TEST_CASE("param map: extremes are finite and clamp-stable", "[param]")
             CHECK(std::isfinite(e.panSpread));
             CHECK(std::isfinite(e.gain));
             CHECK(std::isfinite(e.scan));
+            CHECK(std::isfinite(e.filterCutoffHz));
+            CHECK(std::isfinite(e.filterResonance));
             checkSame(e, e.clamped());
         }
     }

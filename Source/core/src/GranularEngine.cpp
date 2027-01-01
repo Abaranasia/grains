@@ -38,11 +38,14 @@ void GranularEngine::prepare(double sampleRate, std::uint64_t seed, InitialTrans
     seed_ = seed;
     rng_.seed(seed);
     gate_.prepare(sampleRate_);
+    filter_.prepare(sampleRate_);
+    filter_.setTargets(params_.filterType, params_.filterCutoffHz, params_.filterResonance);
     target_ = initial == InitialTransport::Playing;
     if (target_) gate_.forcePlaying();
     pool_.reset();
     scheduler_.reset();
     resetScan();
+    filter_.reset();
     scheduler_.configure(sampleRate_, params_.density, params_.timingJitter);
 }
 
@@ -53,6 +56,7 @@ void GranularEngine::stopNow() noexcept
     pool_.reset();
     scheduler_.reset();
     resetScan();
+    filter_.reset();
 }
 
 void GranularEngine::setSource(const SampleBuffer* source) noexcept
@@ -60,6 +64,7 @@ void GranularEngine::setSource(const SampleBuffer* source) noexcept
     source_ = source;
     pool_.reset(); // grain positions refer to the previous source
     resetScan();   // a new load restarts the scan from the anchor
+    filter_.reset(); // and the filter tail belongs to the previous source
 }
 
 void GranularEngine::setParams(const EngineParams& params) noexcept
@@ -80,6 +85,7 @@ void GranularEngine::setParams(const EngineParams& params) noexcept
         scanFrom_ = elapsed_;
     }
     params_ = clamped;
+    filter_.setTargets(params_.filterType, params_.filterCutoffHz, params_.filterResonance);
     scheduler_.configure(sampleRate_, params_.density, params_.timingJitter);
 }
 
@@ -93,6 +99,7 @@ void GranularEngine::process(float* left, float* right, int n) noexcept
         pool_.reset();
         scheduler_.reset();
         resetScan();
+        filter_.reset();
     }
     std::fill(left, left + n, 0.0f);
     std::fill(right, right + n, 0.0f);
@@ -108,11 +115,13 @@ void GranularEngine::process(float* left, float* right, int n) noexcept
     renderSegment(left, right, cursor, n - cursor);
     elapsed_ += n;
 
-    gate_.apply(left, right, n); // before the limiter, so |y| < 1 holds during ramps
-    if (gate_.stopped()) {       // the fade-out completed in this call: drop what is left
+    filter_.process(left, right, n); // on the finished block sum, so spawn instants never reach it
+    gate_.apply(left, right, n);     // before the limiter, so |y| < 1 holds during ramps
+    if (gate_.stopped()) {           // the fade-out completed in this call: drop what is left
         pool_.reset();
         scheduler_.reset();
         resetScan();
+        filter_.reset();
     }
 
     for (int i = 0; i < n; ++i) {

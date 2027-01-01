@@ -22,6 +22,11 @@ constexpr float kGainDefault = 1.0f;
 // Position scan speed in source lengths per second, symmetric: [-kScanMax, +kScanMax], 0 = static.
 constexpr float kScanMax = 1.0f;
 
+// Output filter cutoff in Hz, log-like in the UI; the default is a mid-range 1 kHz.
+constexpr float kFilterCutoffMin = 20.0f;
+constexpr float kFilterCutoffMax = 20000.0f;
+constexpr float kFilterCutoffDefault = 1000.0f;
+
 constexpr double kSampleRateMin = 8000.0;
 constexpr double kSampleRateMax = 384000.0;
 constexpr double kSampleRateDefault = 48000.0;
@@ -78,6 +83,13 @@ inline float sanitizeScan(float v) noexcept
 {
     if (std::isnan(v)) return 0.0f;
     return detail::clampTo(v, -kScanMax, kScanMax);
+}
+
+// Filter cutoff in Hz. NaN -> default, +-inf and out-of-range values clamp to [20 Hz, 20 kHz].
+inline float sanitizeFilterCutoff(float v) noexcept
+{
+    if (std::isnan(v)) return kFilterCutoffDefault;
+    return detail::clampTo(v, kFilterCutoffMin, kFilterCutoffMax);
 }
 
 inline double sanitizeSampleRate(double v) noexcept

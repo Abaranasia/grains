@@ -578,3 +578,69 @@ TEST_CASE("realtime: Wrap-jitter render is allocation-free", "[realtime][scan][w
     CHECK(peak > kSoundThreshold);
     CHECK(activeFrames == 400); // the wrap branch was live for every block
 }
+
+// R-OF-6: the output filter is plain double arithmetic. The type is toggled every block (Off, Lowpass,
+// Highpass, Bandpass, so every crossfade runs), the cutoff sweeps 20 Hz to 20 kHz, NaN and extreme
+// parameters are mixed in, and every reset path (stopNow, setSource, Play restart, fade-out completion)
+// runs inside the scope. prepare() allocates nothing either but belongs outside it, as in the plugin.
+TEST_CASE("realtime: output filter render is allocation-free", "[realtime][filter]")
+{
+    const SampleBuffer src(grains_test::noise(96000, 5), grains_test::noise(96000, 6), kSr);
+    const SampleBuffer other(grains_test::noise(96000, 15), grains_test::noise(96000, 16), kSr);
+    GranularEngine e;
+    e.prepare(kSr, 1, grains::InitialTransport::Playing);
+    e.setSource(&src);
+    EngineParams p;
+    p.density = 80.0f;
+    p.grainSizeMs = 60.0f;
+    p.positionJitter = 0.3f;
+    p.timingJitter = 0.3f;
+    p.filterResonance = 1.0f;
+    constexpr int kBlock = 256;
+    std::vector<float> l(kBlock), r(kBlock);
+    float* const pl = l.data();
+    float* const pr = r.data();
+    float peak = 0.0f;
+    float filteredPeak = 0.0f; // peak while a filter type other than Off is selected
+    std::size_t allocs = 0;
+    {
+        AllocationScope scope;
+        auto block = [&](grains::FilterType type, float cutoff, float resonance) {
+            p.filterType = type;
+            p.filterCutoffHz = cutoff;
+            p.filterResonance = resonance;
+            e.setParams(p);
+            e.process(pl, pr, kBlock);
+            for (int k = 0; k < kBlock; ++k) {
+                const float m = std::max(std::abs(pl[k]), std::abs(pr[k]));
+                peak = std::max(peak, m);
+                if (type != grains::FilterType::Off) filteredPeak = std::max(filteredPeak, m);
+            }
+        };
+        constexpr grains::FilterType kTypes[] = {grains::FilterType::Off, grains::FilterType::Lowpass,
+                                                 grains::FilterType::Highpass, grains::FilterType::Bandpass};
+        for (int i = 0; i < 400; ++i) {
+            const float cutoff = 20.0f * std::pow(1000.0f, static_cast<float>(i % 100) / 99.0f); // 20 Hz to 20 kHz
+            block(kTypes[i % 4], cutoff, (i % 7) / 6.0f);
+        }
+        constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+        constexpr float kInf = std::numeric_limits<float>::infinity();
+        block(grains::FilterType::Lowpass, kNaN, kNaN);
+        block(grains::FilterType::Highpass, kInf, -kInf);
+        block(grains::FilterType::Bandpass, -5.0f, 9.0f);
+        block(static_cast<grains::FilterType>(200), 1.0e9f, kNaN);
+        for (int i = 0; i < 10; ++i) block(grains::FilterType::Lowpass, 500.0f, 1.0f);
+
+        e.setSource(&other); // reset on a new load
+        for (int i = 0; i < 10; ++i) block(grains::FilterType::Highpass, 800.0f, 1.0f);
+        e.stopNow(); // reset
+        e.setPlaying(true); // Play restart: reset
+        for (int i = 0; i < 20; ++i) block(grains::FilterType::Bandpass, 1200.0f, 1.0f);
+        e.setPlaying(false);
+        for (int i = 0; i < 20; ++i) block(grains::FilterType::Lowpass, 1200.0f, 1.0f); // fade-out completion: reset
+        allocs = scope.count();
+    }
+    CHECK(allocs == 0);
+    CHECK(peak > kSoundThreshold);
+    CHECK(filteredPeak > kSoundThreshold); // the filter paths produced sound, so the guard saw them
+}

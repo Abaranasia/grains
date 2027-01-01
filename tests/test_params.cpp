@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <grains/EngineParams.h>
 
 #include <cstdint>
 #include <limits>
 
+using Catch::Matchers::WithinAbs;
 using grains::EngineParams;
+using grains::FilterType;
 
 namespace {
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
@@ -172,4 +175,92 @@ TEST_CASE("scanEdge: invalid values clamp to Wrap", "[params][scan]")
         p.scanEdge = static_cast<grains::ScanEdge>(static_cast<std::uint8_t>(raw));
         CHECK(p.clamped().scanEdge == grains::ScanEdge::Wrap);
     }
+}
+
+// R-OF-5 / R-PM-3: the output filter parameters.
+TEST_CASE("params: filter defaults are Off, 1000 Hz, resonance 0", "[params][filter]")
+{
+    const EngineParams d;
+    CHECK(d.filterType == FilterType::Off);
+    CHECK_THAT(static_cast<double>(d.filterCutoffHz), WithinAbs(1000.0, 1e-6));
+    CHECK_THAT(static_cast<double>(d.filterResonance), WithinAbs(0.0, 1e-6));
+    // The cleaned defaults equal the defaults (an untouched session needs no change).
+    const EngineParams c = d.clamped();
+    CHECK(c.filterType == FilterType::Off);
+    CHECK_THAT(static_cast<double>(c.filterCutoffHz), WithinAbs(1000.0, 1e-6));
+    CHECK_THAT(static_cast<double>(c.filterResonance), WithinAbs(0.0, 1e-6));
+}
+
+TEST_CASE("params: filterCutoff NaN gives 1000, below range 20, above 20000, in range kept", "[params][filter]")
+{
+    constexpr float kInf = std::numeric_limits<float>::infinity();
+    struct Case {
+        float in, out;
+    };
+    const Case cases[] = {{kNaN, 1000.0f}, {-5.0f, 20.0f}, {0.0f, 20.0f}, {19.9f, 20.0f}, {1.0e9f, 20000.0f},
+                          {kInf, 20000.0f}, {-kInf, 20.0f}, {20.0f, 20.0f}, {440.0f, 440.0f},
+                          {20000.0f, 20000.0f}, {20001.0f, 20000.0f}};
+    for (const Case& c : cases) {
+        INFO("in=" << c.in);
+        EngineParams p;
+        p.filterCutoffHz = c.in;
+        CHECK_THAT(static_cast<double>(p.clamped().filterCutoffHz), WithinAbs(static_cast<double>(c.out), 1e-6));
+    }
+}
+
+TEST_CASE("params: filterResonance NaN gives 0 and the value clamps to [0, 1]", "[params][filter]")
+{
+    struct Case {
+        float in, out;
+    };
+    const Case cases[] = {{kNaN, 0.0f}, {2.0f, 1.0f}, {-1.0f, 0.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {0.37f, 0.37f},
+                          {std::numeric_limits<float>::infinity(), 1.0f}, {-std::numeric_limits<float>::infinity(), 0.0f}};
+    for (const Case& c : cases) {
+        INFO("in=" << c.in);
+        EngineParams p;
+        p.filterResonance = c.in;
+        CHECK_THAT(static_cast<double>(p.clamped().filterResonance), WithinAbs(static_cast<double>(c.out), 1e-6));
+    }
+}
+
+TEST_CASE("params: filterType out of range gives Off and valid values are kept", "[params][filter]")
+{
+    const FilterType valid[] = {FilterType::Off, FilterType::Lowpass, FilterType::Highpass, FilterType::Bandpass};
+    for (const FilterType t : valid) {
+        EngineParams p;
+        p.filterType = t;
+        CHECK(p.clamped().filterType == t);
+    }
+    for (const int raw : {4, 7, 255, -1}) {
+        INFO("raw=" << raw);
+        EngineParams p;
+        p.filterType = static_cast<FilterType>(static_cast<std::uint8_t>(raw));
+        CHECK(p.clamped().filterType == FilterType::Off);
+    }
+}
+
+TEST_CASE("params: clamped is idempotent over a grid including the filter fields", "[params][filter]")
+{
+    constexpr float kInf = std::numeric_limits<float>::infinity();
+    const float cutoffs[] = {kNaN, -kInf, -5.0f, 20.0f, 999.0f, 1000.0f, 20000.0f, 1.0e9f, kInf};
+    const float resonances[] = {kNaN, -2.0f, 0.0f, 0.5f, 1.0f, 3.0f};
+    const std::uint8_t types[] = {0, 1, 2, 3, 4, 200};
+    int combinations = 0;
+    for (const float fc : cutoffs)
+        for (const float q : resonances)
+            for (const std::uint8_t t : types) {
+                EngineParams p;
+                p.filterCutoffHz = fc;
+                p.filterResonance = q;
+                p.filterType = static_cast<FilterType>(t);
+                const EngineParams once = p.clamped();
+                const EngineParams twice = once.clamped();
+                CHECK(once.filterType == twice.filterType);
+                CHECK(once.filterCutoffHz == twice.filterCutoffHz);
+                CHECK(once.filterResonance == twice.filterResonance);
+                CHECK(once.filterCutoffHz >= 20.0f);
+                CHECK(once.filterCutoffHz <= 20000.0f);
+                ++combinations;
+            }
+    CHECK(combinations == 9 * 6 * 6);
 }

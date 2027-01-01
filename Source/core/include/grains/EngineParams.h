@@ -3,6 +3,7 @@
 
 #include <grains/ParamLimits.h>
 #include <grains/ScanMath.h>
+#include <grains/StateVariableFilter.h>
 
 namespace grains {
 
@@ -19,6 +20,9 @@ struct EngineParams {
     float gain = limits::kGainDefault;           // 0-2
     float scan = 0.0f;                           // +-1 source lengths/s, 0 = static anchor
     ScanEdge scanEdge = ScanEdge::Wrap;          // read point at the source ends: Wrap or PingPong
+    FilterType filterType = FilterType::Off;     // post-mix filter: Off, Lowpass, Highpass or Bandpass
+    float filterCutoffHz = limits::kFilterCutoffDefault; // 20-20000 Hz
+    float filterResonance = 0.0f;                // 0-1, maps to Q 0.707-10
 
     // Every field clamped to its documented range; NaN becomes the field default.
     EngineParams clamped() const noexcept
@@ -36,6 +40,9 @@ struct EngineParams {
         c.gain = limits::sanitizeGain(gain);
         c.scan = limits::sanitizeScan(scan);
         c.scanEdge = scan::sanitizeEdge(static_cast<int>(scanEdge));
+        c.filterType = filter::sanitizeType(static_cast<int>(filterType));
+        c.filterCutoffHz = limits::sanitizeFilterCutoff(filterCutoffHz);
+        c.filterResonance = limits::sanitizeUnit(filterResonance, d.filterResonance);
         return c;
     }
 };

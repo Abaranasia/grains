@@ -7,6 +7,7 @@
 #include <grains/GrainSnapshot.h>
 #include <grains/GrainScheduler.h>
 #include <grains/Interpolator.h>
+#include <grains/OutputFilter.h>
 #include <grains/Rng.h>
 #include <grains/SampleBuffer.h>
 #include <grains/TransportGate.h>
@@ -121,6 +122,7 @@ private:
     EngineParams params_;
     const SampleBuffer* source_ = nullptr;
     double sampleRate_ = limits::kSampleRateDefault;
+    OutputFilter filter_; // post-mix filter: after the grain sum, before the transport gate and limiter
     TransportGate gate_;
     std::uint64_t seed_ = 1;
     bool target_ = false;
