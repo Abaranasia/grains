@@ -14,6 +14,8 @@ juce_add_plugin(GrainsPlugin
   COPY_PLUGIN_AFTER_BUILD FALSE)
 
 target_sources(GrainsPlugin PRIVATE
+  ControlsPanel.cpp
+  ControlsPanel.h
   PluginEditor.cpp
   PluginEditor.h
   PluginProcessor.cpp

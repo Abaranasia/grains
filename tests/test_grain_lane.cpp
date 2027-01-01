@@ -86,7 +86,8 @@ TEST_CASE("encoding is odd-symmetric", "[grain_lane]")
     CHECK(panToInt16(0.3f) != 0);
 }
 
-// R-WD-7 "Lane height follows pan". The view is 140 px high and keeps a 3 px inset.
+// R-WD-7 "Lane height follows pan". The heights below are example inputs (140 here, 180 in the last case); the
+// real view is 180 px high.
 namespace {
 
 constexpr float kHeight = 140.0f;
@@ -153,4 +154,16 @@ TEST_CASE("panToLaneY: bad height gives 0, bad inset counts as 0, a large inset 
     }
     CHECK(grains::panToLaneY(1.0f, kHeight, 90.0f) == 70.0f); // inset above the centre leaves no extent
     CHECK(grains::panToLaneY(-1.0f, kHeight, 90.0f) == 70.0f);
+}
+
+// R-WD-4 characterisation: the real view is 180 px high; with the 10 px inset of dot centres the lane runs
+// from 10 (pan +1) through the centre line at 90 (pan 0) to 170 (pan -1).
+TEST_CASE("panToLaneY: at height 180 and inset 10, pan 0, +1, -1 give 90, 10, 170", "[grain_lane][lane]")
+{
+    CHECK(grains::panToLaneY(0.0f, 180.0f, 10.0f) == 90.0f);
+    CHECK_THAT(static_cast<double>(grains::panToLaneY(1.0f, 180.0f, 10.0f)), WithinAbs(10.0, 1e-4));
+    CHECK_THAT(static_cast<double>(grains::panToLaneY(-1.0f, 180.0f, 10.0f)), WithinAbs(170.0, 1e-4));
+    // The half extent is 80, so a pan of +-0.5 sits 40 px above and below the centre line.
+    CHECK_THAT(static_cast<double>(grains::panToLaneY(0.5f, 180.0f, 10.0f)), WithinAbs(50.0, 1e-4));
+    CHECK_THAT(static_cast<double>(grains::panToLaneY(-0.5f, 180.0f, 10.0f)), WithinAbs(130.0, 1e-4));
 }

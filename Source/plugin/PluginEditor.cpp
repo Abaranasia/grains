@@ -5,10 +5,6 @@
 
 namespace {
 constexpr int kBarHeight = 40;
-// The generic editor caps its own height at 400 px and scrolls past that. One 40 px row per
-// parameter, plus a little slack, is the height that shows every row without a scroll bar.
-constexpr int kParamRowHeight = 40;
-constexpr int kParamListSlack = 8;
 constexpr int kTransportPollHz = 10;
 constexpr int kTransportButtonWidth = 64;
 constexpr int kViewHeight = WaveformView::kViewHeight; // the waveform, with the grain dots drawn over it
@@ -19,10 +15,10 @@ GrainsEditor::GrainsEditor(GrainsAudioProcessor& p)
     : juce::AudioProcessorEditor(p),
       proc_(p),
       view_(*p.parameter("position"), *p.parameter("positionJitter")),
-      generic_(p)
+      panel_([&p](const juce::String& id) { return p.parameter(id); })
 {
     addAndMakeVisible(view_);
-    addAndMakeVisible(generic_);
+    addAndMakeVisible(panel_);
     addAndMakeVisible(load_);
     addAndMakeVisible(play_);
     addAndMakeVisible(stop_);
@@ -52,8 +48,8 @@ GrainsEditor::GrainsEditor(GrainsAudioProcessor& p)
     syncTransport();
     startTimerHz(kTransportPollHz);
     setResizable(false, false);
-    const int paramListHeight = p.getParameters().size() * kParamRowHeight + kParamListSlack;
-    setSize(generic_.getWidth(), std::max(generic_.getHeight(), paramListHeight) + kBarHeight + kViewHeight);
+    // The window size comes from constants and the layout table: it must stay the last statement here.
+    setSize(grains::controls::kPanelWidth, kBarHeight + kViewHeight + grains::controls::kLayout.height);
 }
 
 GrainsEditor::~GrainsEditor()
@@ -81,7 +77,7 @@ void GrainsEditor::resized()
     stop_.setBounds(bar.removeFromLeft(kTransportButtonWidth));
     status_.setBounds(bar.reduced(8, 0));
     view_.setBounds(area.removeFromTop(kViewHeight));
-    generic_.setBounds(area);
+    panel_.setBounds(area);
 }
 
 bool GrainsEditor::isSampleFile(const juce::String& path)
