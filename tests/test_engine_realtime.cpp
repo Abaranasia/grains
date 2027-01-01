@@ -562,21 +562,21 @@ TEST_CASE("realtime: Wrap-jitter render is allocation-free", "[realtime][scan][w
     float* const pr = r.data();
     grains::GrainSnapshot snapshot;
     float peak = 0.0f;
-    int activeFrames = 0;
+    int activeBlocks = 0;
     std::size_t allocs = 0;
     {
         AllocationScope scope;
         for (int i = 0; i < 400; ++i) {
             e.process(pl, pr, kBlock);
             e.snapshotGrains(snapshot);
-            activeFrames += snapshot.scanActive;
+            activeBlocks += snapshot.scanActive;
             for (int k = 0; k < kBlock; ++k) peak = std::max({peak, std::abs(pl[k]), std::abs(pr[k])});
         }
         allocs = scope.count();
     }
     CHECK(allocs == 0);
     CHECK(peak > kSoundThreshold);
-    CHECK(activeFrames == 400); // the wrap branch was live for every block
+    CHECK(activeBlocks == 400); // the wrap branch was live for every block
 }
 
 // R-OF-6: the output filter is plain double arithmetic. The type is toggled every block (Off, Lowpass,

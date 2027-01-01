@@ -14,6 +14,7 @@
 #include "support/EngineHelpers.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -645,23 +646,28 @@ struct PanSeen {
     int negative = 0;
     int maxAbs = 0;
     int outOfRange = 0;
+    int slots = 0; // distinct pool slots seen: with long grains each one is a different grain
 };
 
-PanSeen watchPan(float panSpread, std::uint64_t seed)
+PanSeen watchPan(float panSpread, std::uint64_t seed, int blocks = 40, float density = 30.0f)
 {
     const SampleBuffer src = makeSource(11);
     GranularEngine e;
     e.prepare(kSr, seed, grains::InitialTransport::Playing);
     e.setSource(&src);
-    e.setParams(spread(panSpread));
+    e.setParams(spread(panSpread, density));
     PanSeen seen;
+    std::array<bool, static_cast<std::size_t>(grains::GrainPool::kCapacity)> slotSeen{};
     const int limit = static_cast<int>(std::lround(static_cast<double>(panSpread) * 32767.0));
-    for (int b = 0; b < 40; ++b) {
+    for (int b = 0; b < blocks; ++b) {
         run(e, 1);
         const GrainSnapshot s = snap(e);
         for (int i = 0; i < s.count; ++i) {
             const int q = s.marks[static_cast<std::size_t>(i)].pan;
             ++seen.marks;
+            bool& first = slotSeen[s.marks[static_cast<std::size_t>(i)].slot];
+            if (!first) ++seen.slots;
+            first = true;
             if (q > 0) ++seen.positive;
             if (q < 0) ++seen.negative;
             seen.maxAbs = std::max(seen.maxAbs, std::abs(q));
@@ -812,13 +818,16 @@ TEST_CASE("snapshot: a reused slot and a stale mark never keep an old pan", "[gr
     for (int i = 0; i < dirty.count; ++i) CHECK(dirty.marks[static_cast<std::size_t>(i)].pan == 0);
 }
 
-// Strict form of "largest |pan| above 0.9" at full spread: over several seeds the fan reaches 0.9 of the range.
+// Strict form of "largest |pan| above 0.9" at full spread: the fan reaches 0.9 of the range. The pan draw is
+// uniform over [-1, 1], so a miss needs every grain inside +-0.9. The run fills the whole pool with distinct
+// long grains (128 of them), which misses with probability 0.9^128 (about 1e-6) per seed, so the check does not
+// hang on the exact RNG sequence of a seed.
 TEST_CASE("snapshot: at spread 1 the largest |pan| passes 0.9 in every seed", "[grain_snapshot][pan]")
 {
-    for (const std::uint64_t seed : {1ull, 2ull, 3ull, 5ull}) {
+    for (const std::uint64_t seed : {1ull, 2ull, 3ull, 5ull, 8ull, 13ull}) {
         INFO("seed=" << seed);
-        const PanSeen seen = watchPan(1.0f, seed);
-        CHECK(seen.marks > 40);
+        const PanSeen seen = watchPan(1.0f, seed, 200, 1000.0f);
+        CHECK(seen.slots == grains::GrainPool::kCapacity); // the pool really filled with distinct grains
         CHECK(seen.maxAbs > static_cast<int>(0.9 * 32767.0));
         CHECK(seen.maxAbs <= 32767); // -32768 is never produced
     }

@@ -4,6 +4,8 @@
 
 #include <grains/OutputFilter.h>
 
+#include "support/FilterHelpers.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -16,6 +18,8 @@
 using Catch::Matchers::WithinAbs;
 using grains::FilterType;
 using grains::OutputFilter;
+using grains_test::bitEqual;
+using grains_test::rampLen;
 
 namespace {
 
@@ -29,24 +33,6 @@ constexpr double kFloatStepSlack = 1.0e-7;
 // Fixed bound for the fast-sweep test: Q 10 with full-scale noise and a cutoff that moves every
 // block. The largest peak measured is about 4.6; the bound leaves a margin and is far below a runaway.
 constexpr float kSweepPeakBound = 20.0f;
-
-int rampLen(double fs)
-{
-    return static_cast<int>(std::lround(0.020 * fs));
-}
-
-bool bitEqual(float a, float b)
-{
-    return std::memcmp(&a, &b, sizeof a) == 0;
-}
-
-bool bitEqual(const std::vector<float>& a, const std::vector<float>& b)
-{
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i)
-        if (!bitEqual(a[i], b[i])) return false;
-    return true;
-}
 
 // Deterministic white-ish noise in [-1, 1).
 std::vector<float> noise(int n, std::uint32_t seed)

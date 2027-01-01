@@ -36,7 +36,7 @@ TEST_CASE("fold: Ping-pong values", "[scan_math]")
                           {2.5, 0.5},  {3.0, 1.0},   {-0.25, 0.25}, {-1.0, 1.0}};
     for (const Case& c : cases) {
         INFO("x=" << c.x);
-        CHECK(fold(c.x, ScanEdge::PingPong) == Approx(c.expected).margin(1e-12));
+        CHECK(fold(c.x, ScanEdge::PingPong) == Approx(c.expected).epsilon(0).margin(1e-12));
     }
     CHECK(fold(1.0, ScanEdge::PingPong) == 1.0); // exact, not just close
     CHECK(fold(3.0, ScanEdge::PingPong) == 1.0);
@@ -52,13 +52,13 @@ TEST_CASE("fold: Wrap values", "[scan_math]")
     const Case cases[] = {{0.0, 0.0}, {0.25, 0.25}, {1.0, 1.0}, {1.25, 0.25}, {-0.25, 0.75}, {2.0, 0.0}, {-1.0, 0.0}};
     for (const Case& c : cases) {
         INFO("x=" << c.x);
-        CHECK(fold(c.x, ScanEdge::Wrap) == Approx(c.expected).margin(1e-12));
+        CHECK(fold(c.x, ScanEdge::Wrap) == Approx(c.expected).epsilon(0).margin(1e-12));
     }
     CHECK(fold(1.0, ScanEdge::Wrap) == 1.0); // 1.0 itself stays
     // A value just below zero rounds the fractional part up to exactly 1: that maps to 0.
     CHECK(fold(-1e-20, ScanEdge::Wrap) == 0.0);
     CHECK(wrap01(-1e-20) == 0.0);
-    CHECK(wrap01(2.75) == Approx(0.75).margin(1e-12));
+    CHECK(wrap01(2.75) == Approx(0.75).epsilon(0).margin(1e-12));
 }
 
 // R-GR-12 "Fold maps non-finite input to 0".
@@ -100,11 +100,11 @@ TEST_CASE("fold: dense sweep [-8,8] bounded and continuous", "[scan_math]")
 TEST_CASE("reduceMod2 range", "[scan_math]")
 {
     CHECK(reduceMod2(0.0) == 0.0);
-    CHECK(reduceMod2(1.5) == Approx(1.5).margin(1e-15));
-    CHECK(reduceMod2(3.5) == Approx(1.5).margin(1e-15));
+    CHECK(reduceMod2(1.5) == Approx(1.5).epsilon(0).margin(1e-15));
+    CHECK(reduceMod2(3.5) == Approx(1.5).epsilon(0).margin(1e-15));
     CHECK(reduceMod2(2.0) == 0.0);
-    CHECK(reduceMod2(-0.25) == Approx(1.75).margin(1e-15));
-    CHECK(reduceMod2(1.0e6 + 0.25) == Approx(0.25).margin(1e-9));
+    CHECK(reduceMod2(-0.25) == Approx(1.75).epsilon(0).margin(1e-15));
+    CHECK(reduceMod2(1.0e6 + 0.25) == Approx(0.25).epsilon(0).margin(1e-9));
     // A tiny negative value rounds x - 2*floor(x/2) up to exactly 2: that maps to 0 (half-open range).
     CHECK(reduceMod2(-1e-20) == 0.0);
     for (double x = -9.0; x <= 9.0; x += 0.0625) {
