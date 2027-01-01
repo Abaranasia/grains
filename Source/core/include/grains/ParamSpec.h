@@ -25,6 +25,7 @@ enum class Id : int {
     FilterType,      // choice: Off / Lowpass / Highpass / Bandpass; the output filter rows are appended
     FilterCutoff,    // Hz, log-like
     FilterResonance, // 0-1, maps to Q 0.707-10
+    Interpolation,   // choice: Linear / Hermite
     Count
 };
 
@@ -57,6 +58,11 @@ inline constexpr const char* kScanEdgeNames[kScanEdgeCount] = {"Wrap", "Ping-pon
 inline constexpr float kSkewCutoff = 0.23f; // log-like: the knob centre is about 1 kHz (0.5^(1/s) = 980 / 19980)
 inline constexpr int kFilterVersionHint = 4; // the three filter parameters were added after scanEdge
 inline constexpr const char* kFilterTypeNames[kFilterTypeCount] = {"Off", "Lowpass", "Highpass", "Bandpass"};
+inline constexpr int kInterpolationVersionHint = 5; // added after the filter parameters
+inline constexpr int kInterpolationCount = 2;
+inline constexpr const char* kInterpolationNames[kInterpolationCount] = {"Linear", "Hermite"};
+static_assert(static_cast<int>(InterpolationMode::Linear) == 0 && static_cast<int>(InterpolationMode::Hermite) == 1,
+              "saved choice indices follow InterpolationMode");
 } // namespace detail
 
 // Indexed by Id. Ranges and defaults derive from grains::limits and EngineParams{}.
@@ -87,6 +93,9 @@ inline constexpr std::array<Spec, kCount> kSpecs{{
      detail::kDefaults.filterCutoffHz, detail::kSkewCutoff, false, detail::kFilterVersionHint},
     {"filterResonance", "Filter Resonance", "", 0.0f, 1.0f, detail::kDefaults.filterResonance, 1.0f, false,
      detail::kFilterVersionHint},
+    {"interpolation", "Interpolation", "", 0.0f, static_cast<float>(detail::kInterpolationCount - 1),
+     static_cast<float>(static_cast<int>(detail::kDefaults.interpolation)), 1.0f, false,
+     detail::kInterpolationVersionHint, detail::kInterpolationCount, detail::kInterpolationNames},
 }};
 
 // Plain value -> [0, 1] knob position. Clamps to [min, max]; NaN is treated as the default.
@@ -137,6 +146,13 @@ inline FilterType toFilterType(float plain) noexcept
     return filter::sanitizeType(static_cast<int>(index));
 }
 
+// Choice index -> interpolation: the nearest index, and Linear for NaN, infinities and any other index.
+inline InterpolationMode toInterpolationMode(float plain) noexcept
+{
+    if (!std::isfinite(plain)) return InterpolationMode::Linear;
+    return std::round(plain) == 1.0f ? InterpolationMode::Hermite : InterpolationMode::Linear;
+}
+
 // Plain values (indexed by Id) -> engine parameters, already clamped. Density in (0, kDensityMin)
 // snaps up to kDensityMin; only an exact 0 means "off".
 inline EngineParams toEngineParams(const std::array<float, kCount>& plain) noexcept
@@ -155,6 +171,7 @@ inline EngineParams toEngineParams(const std::array<float, kCount>& plain) noexc
     e.scan = at(Id::Scan);
     e.scanEdge = toScanEdge(at(Id::ScanEdge));
     e.filterType = toFilterType(at(Id::FilterType));
+    e.interpolation = toInterpolationMode(at(Id::Interpolation));
     // Non-finite cutoff and resonance mean their defaults (clamped() alone would pin +inf to the maximum).
     const float cutoff = at(Id::FilterCutoff);
     const float resonance = at(Id::FilterResonance);

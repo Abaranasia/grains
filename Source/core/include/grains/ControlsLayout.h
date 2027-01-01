@@ -50,6 +50,8 @@ namespace detail {
 // Unsized, so the count follows the initialiser; kindsMatch then catches a choice added to ParamSpec.
 inline constexpr const char* kScanEdgeSegments[] = {"Wrap", "Ping-pong"};
 inline constexpr const char* kFilterTypeSegments[] = {"Off", "Low", "High", "Band"};
+inline constexpr const char* kInterpolationSegments[] = {"Linear", "Hermite"};
+inline constexpr int kInterpolationSegmentCount = static_cast<int>(std::size(kInterpolationSegments));
 inline constexpr int kScanEdgeSegmentCount = static_cast<int>(std::size(kScanEdgeSegments));
 inline constexpr int kFilterTypeSegmentCount = static_cast<int>(std::size(kFilterTypeSegments));
 } // namespace detail
@@ -65,6 +67,8 @@ inline constexpr std::array<Row, params::kCount> kRows{{
     {Id::TimingJitter, Group::Grain, RowKind::Fader, "Timing Jitter"},
     {Id::Pitch, Group::Pitch, RowKind::Fader, "Pitch"},
     {Id::PitchJitter, Group::Pitch, RowKind::Fader, "Pitch Jitter"},
+    {Id::Interpolation, Group::Pitch, RowKind::Segmented, "Interpolation", detail::kInterpolationSegments,
+     detail::kInterpolationSegmentCount},
     {Id::Scan, Group::Scan, RowKind::Fader, "Scan"},
     {Id::ScanEdge, Group::Scan, RowKind::Segmented, "Scan Edge", detail::kScanEdgeSegments,
      detail::kScanEdgeSegmentCount},

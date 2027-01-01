@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <grains/Interpolator.h>
 #include <grains/ParamLimits.h>
 #include <grains/ScanMath.h>
 #include <grains/StateVariableFilter.h>
@@ -23,6 +24,7 @@ struct EngineParams {
     FilterType filterType = FilterType::Off;     // post-mix filter: Off, Lowpass, Highpass or Bandpass
     float filterCutoffHz = limits::kFilterCutoffDefault; // 20-20000 Hz
     float filterResonance = 0.0f;                // 0-1, maps to Q 0.707-10
+    InterpolationMode interpolation = InterpolationMode::Linear; // grain read policy: Linear or Hermite
 
     // Every field clamped to its documented range; NaN becomes the field default.
     EngineParams clamped() const noexcept
@@ -43,6 +45,7 @@ struct EngineParams {
         c.filterType = filter::sanitizeType(static_cast<int>(filterType));
         c.filterCutoffHz = limits::sanitizeFilterCutoff(filterCutoffHz);
         c.filterResonance = limits::sanitizeUnit(filterResonance, d.filterResonance);
+        c.interpolation = interpolation == InterpolationMode::Hermite ? InterpolationMode::Hermite : d.interpolation;
         return c;
     }
 };
