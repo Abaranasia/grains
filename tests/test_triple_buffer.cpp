@@ -170,10 +170,10 @@ TEST_CASE("triple buffer: two-thread stress never tears and sequence only increa
     CHECK(observed <= kFrames);
 }
 
-// R-WD-6 "Tear-free under two-thread stress" with the real payload: every field of a v3 snapshot,
-// including scanOffset, edgeMode and scanActive, is derived from one sequence number, so a frame that mixes two
+// R-WD-6 "Tear-free under two-thread stress" with the real payload: every field of a v4 snapshot,
+// including scanOffset, edgeMode, scanActive and the mark pan, is derived from one sequence number, so a frame that mixes two
 // publishes shows two different numbers.
-TEST_CASE("triple buffer: a GrainSnapshot v3 frame never tears, offset, mode and active flag included", "[triple_buffer][stress][grain_snapshot]")
+TEST_CASE("triple buffer: a GrainSnapshot v4 frame never tears, offset, mode, active flag and pan included", "[triple_buffer][stress][grain_snapshot]")
 {
     using grains::GrainSnapshot;
     using grains::ScanEdge;
@@ -182,6 +182,8 @@ TEST_CASE("triple buffer: a GrainSnapshot v3 frame never tears, offset, mode and
         f.count = static_cast<std::int32_t>(seq % 100);
         f.marks.front().position = static_cast<float>(seq);
         f.marks.back().level = static_cast<float>(seq);
+        f.marks.front().pan = static_cast<std::int16_t>(seq % 20011);
+        f.marks.back().pan = static_cast<std::int16_t>(-static_cast<std::int64_t>(seq % 20011));
         f.scanOffset = static_cast<float>(seq);
         f.edgeMode = (seq & 1u) != 0 ? ScanEdge::PingPong : ScanEdge::Wrap;
         f.scanActive = static_cast<std::uint8_t>((seq >> 1) & 1u);
@@ -189,6 +191,8 @@ TEST_CASE("triple buffer: a GrainSnapshot v3 frame never tears, offset, mode and
     const auto consistent = [](const GrainSnapshot& f) {
         const auto seq = static_cast<std::uint64_t>(f.scanOffset);
         return f.marks.front().position == f.scanOffset && f.marks.back().level == f.scanOffset
+               && f.marks.front().pan == static_cast<std::int16_t>(seq % 20011)
+               && f.marks.back().pan == static_cast<std::int16_t>(-static_cast<std::int64_t>(seq % 20011))
                && f.count == static_cast<std::int32_t>(seq % 100)
                && f.edgeMode == ((seq & 1u) != 0 ? ScanEdge::PingPong : ScanEdge::Wrap)
                && f.scanActive == static_cast<std::uint8_t>((seq >> 1) & 1u);

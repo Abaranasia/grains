@@ -17,6 +17,7 @@ struct Grain {
     float gainL = 0.0f;
     float gainR = 0.0f;
     bool active = false;
+    float pan = 0.0f;     // display only: spawn-time pan in [-1, 1], never read by renderGrain
 };
 
 // Adds up to `count` samples of grain `g` into outL/outR (overlap-add, buffers are not cleared)

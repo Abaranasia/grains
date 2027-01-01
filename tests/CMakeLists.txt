@@ -55,6 +55,7 @@ add_executable(grains_tests
   test_waveform_peaks.cpp
   test_triple_buffer.cpp
   test_grain_snapshot.cpp
+  test_grain_lane.cpp
   test_grain_display_model.cpp
   test_transport_gate.cpp
   test_engine_transport.cpp

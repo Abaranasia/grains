@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <grains/GranularEngine.h>
+#include <grains/GrainLane.h>
 #include <grains/ScanMath.h>
 
 #include <algorithm>
@@ -169,7 +170,7 @@ void GranularEngine::snapshotGrains(GrainSnapshot& out) const noexcept
         m.progress = progress;
         m.level = clamp01(static_cast<double>(window_.at(progress)));
         m.slot = static_cast<std::uint16_t>(slot);
-        m.reserved = 0;
+        m.pan = panToInt16(g.pan);
     });
 }
 
@@ -235,6 +236,7 @@ void GranularEngine::spawn(std::int64_t at) noexcept
     g->age = 0;
     g->gainL = static_cast<float>(gain * std::cos(angle));
     g->gainR = static_cast<float>(gain * std::sin(angle));
+    g->pan = sanitizePan(params_.panSpread * panDraw); // display only: the pan the angle above encodes
 }
 
 } // namespace grains

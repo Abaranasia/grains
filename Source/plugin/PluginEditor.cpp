@@ -11,7 +11,7 @@ constexpr int kParamRowHeight = 40;
 constexpr int kParamListSlack = 8;
 constexpr int kTransportPollHz = 10;
 constexpr int kTransportButtonWidth = 64;
-constexpr int kViewHeight = WaveformView::kViewHeight; // waveform plus the lane-dot strip
+constexpr int kViewHeight = WaveformView::kViewHeight; // the waveform, with the grain dots drawn over it
 constexpr const char* kPatterns = "*.wav;*.aiff;*.aif";
 } // namespace
 

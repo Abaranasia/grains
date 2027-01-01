@@ -3,6 +3,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <grains/EngineParams.h>
+#include <grains/Grain.h>
+#include <grains/GrainLane.h>
 #include <grains/GrainPool.h>
 #include <grains/GrainSnapshot.h>
 #include <grains/GranularEngine.h>
@@ -34,8 +36,8 @@ constexpr double kSr = 48000.0;
 constexpr int kBlock = 512;
 
 static_assert(sizeof(GrainMark) == 16, "a mark is 16 bytes");
-// v3 layout: version + count + 128 marks + scanOffset + edgeMode + scanActive + 2 reserved bytes.
-static_assert(sizeof(GrainSnapshot) == 8 + 16 * GrainPool::kCapacity + 8, "snapshot v3 is 2064 bytes");
+// v4 layout (same size as v3): version + count + 128 marks + scanOffset + edgeMode + scanActive + 2 reserved bytes.
+static_assert(sizeof(GrainSnapshot) == 8 + 16 * GrainPool::kCapacity + 8, "snapshot v4 is 2064 bytes");
 static_assert(std::is_trivially_copyable<GrainSnapshot>::value, "the mailbox payload is a plain value");
 static_assert(GrainSnapshot{}.marks.size() == static_cast<std::size_t>(GrainPool::kCapacity),
               "one mark per pool slot");
@@ -78,13 +80,25 @@ TEST_CASE("snapshot: a default snapshot is empty and versioned", "[grain_snapsho
 {
     const GrainSnapshot s;
     CHECK(s.version == GrainSnapshot::kVersion);
-    CHECK(GrainSnapshot::kVersion == 3u);
+    CHECK(GrainSnapshot::kVersion == 4u);
     CHECK(s.count == 0);
     CHECK(s.scanOffset == 0.0f);
     CHECK(s.edgeMode == grains::ScanEdge::Wrap);
     for (const std::uint8_t b : s.reserved) CHECK(b == 0);
     CHECK(sizeof(GrainSnapshot) == 2064u);
     CHECK(std::is_trivially_copyable<GrainSnapshot>::value);
+}
+
+// R-WD-5 (v4) "Mark carries the grain pan": the int16 replaces the reserved bytes, the size is unchanged.
+TEST_CASE("snapshot: a default mark has pan 0 and the sizes are unchanged", "[grain_snapshot][pan]")
+{
+    const GrainMark m;
+    CHECK(m.pan == 0);
+    CHECK(sizeof(GrainMark) == 16u);
+    CHECK(sizeof(GrainSnapshot) == 2064u);
+    CHECK(std::is_same<decltype(GrainMark::pan), std::int16_t>::value);
+    const GrainSnapshot s;
+    for (const GrainMark& each : s.marks) CHECK(each.pan == 0);
 }
 
 namespace {
@@ -213,11 +227,11 @@ TEST_CASE("snapshot: a reset or no source reports offset 0", "[grain_snapshot][s
     CHECK(dirty.count == 0);
 }
 
-// R-WD-5 (v3) "Snapshot is versioned, version 3".
-TEST_CASE("snapshot: version 3 keeps the size and zeroed reserved bytes", "[grain_snapshot][scanactive]")
+// R-WD-5 (v4) "Snapshot is versioned, version 4".
+TEST_CASE("snapshot: version 4 keeps the size and zeroed reserved bytes", "[grain_snapshot][scanactive]")
 {
     const GrainSnapshot s;
-    CHECK(s.version == 3u);
+    CHECK(s.version == 4u);
     CHECK(sizeof(GrainSnapshot) == 2064u);
     CHECK(std::is_trivially_copyable<GrainSnapshot>::value);
     CHECK(s.scanActive == 0);
@@ -613,4 +627,235 @@ TEST_CASE("snapshot: scan fields do not alter the render", "[grain_snapshot][bit
     CHECK(bitIdentical(a.L, b.L));
     CHECK(bitIdentical(a.R, b.R));
     CHECK(a.active == b.active);
+}
+
+// R-GR-11 "Marks carry the spawn-time pan". Long grains never finish inside these runs, so slots are stable.
+namespace {
+
+EngineParams spread(float panSpread, float density = 30.0f)
+{
+    EngineParams p = longGrains(density);
+    p.panSpread = panSpread;
+    return p;
+}
+
+struct PanSeen {
+    int marks = 0;
+    int positive = 0;
+    int negative = 0;
+    int maxAbs = 0;
+    int outOfRange = 0;
+};
+
+PanSeen watchPan(float panSpread, std::uint64_t seed)
+{
+    const SampleBuffer src = makeSource(11);
+    GranularEngine e;
+    e.prepare(kSr, seed, grains::InitialTransport::Playing);
+    e.setSource(&src);
+    e.setParams(spread(panSpread));
+    PanSeen seen;
+    const int limit = static_cast<int>(std::lround(static_cast<double>(panSpread) * 32767.0));
+    for (int b = 0; b < 40; ++b) {
+        run(e, 1);
+        const GrainSnapshot s = snap(e);
+        for (int i = 0; i < s.count; ++i) {
+            const int q = s.marks[static_cast<std::size_t>(i)].pan;
+            ++seen.marks;
+            if (q > 0) ++seen.positive;
+            if (q < 0) ++seen.negative;
+            seen.maxAbs = std::max(seen.maxAbs, std::abs(q));
+            if (std::abs(q) > limit) ++seen.outOfRange;
+        }
+    }
+    return seen;
+}
+
+} // namespace
+
+TEST_CASE("snapshot: spread 0 gives pan 0 on every mark", "[grain_snapshot][pan]")
+{
+    for (const std::uint64_t seed : {1ull, 2ull, 3ull}) {
+        const PanSeen seen = watchPan(0.0f, seed);
+        CHECK(seen.marks > 40); // the loop really saw grains
+        CHECK(seen.maxAbs == 0);
+    }
+}
+
+TEST_CASE("snapshot: spread s keeps |pan| within lround(s * 32767) and reaches both signs", "[grain_snapshot][pan]")
+{
+    for (const float s : {1.0f, 0.5f, 0.1f}) {
+        INFO("spread=" << s);
+        const PanSeen seen = watchPan(s, 5);
+        CHECK(seen.marks > 40);
+        CHECK(seen.outOfRange == 0);
+        CHECK(seen.positive > 0);
+        CHECK(seen.negative > 0);
+        CHECK(seen.maxAbs > static_cast<int>(0.5 * static_cast<double>(s) * 32767.0)); // a real fan, not a constant
+    }
+}
+
+// One short grain per second on a constant source: the whole grain is rendered inside the run, so the
+// right/left energy ratio is the audible pan. angle = (pan + 1) * pi / 4, so 4 * atan2(R, L) / pi - 1 is the pan.
+TEST_CASE("snapshot: the stored pan is the pan the grain is heard with", "[grain_snapshot][pan]")
+{
+    const SampleBuffer src(std::vector<float>(48000, 0.5f), std::vector<float>(48000, 0.5f), kSr);
+    int audible = 0;
+    int right = 0;
+    int left = 0;
+    for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+        GranularEngine e;
+        e.prepare(kSr, seed, grains::InitialTransport::Playing);
+        e.setSource(&src);
+        EngineParams p;
+        p.density = 1.0f;
+        p.grainSizeMs = 20.0f;
+        p.position = 0.5f;
+        p.panSpread = 1.0f;
+        e.setParams(p);
+        double sumL = 0.0;
+        double sumR = 0.0;
+        float stored = 0.0f;
+        int seenGrains = 0;
+        std::vector<float> l(kBlock), r(kBlock);
+        for (int b = 0; b < 40; ++b) { // 0.43 s: one grain, never two
+            e.process(l.data(), r.data(), kBlock);
+            for (int i = 0; i < kBlock; ++i) {
+                sumL += static_cast<double>(l[static_cast<std::size_t>(i)]);
+                sumR += static_cast<double>(r[static_cast<std::size_t>(i)]);
+            }
+            const GrainSnapshot s = snap(e);
+            if (s.count == 1 && seenGrains == 0) {
+                stored = grains::int16ToPan(s.marks[0].pan);
+                seenGrains = 1;
+            }
+        }
+        INFO("seed=" << seed);
+        if (seenGrains == 0 || sumL <= 0.0 || sumR <= 0.0) continue;
+        ++audible;
+        const double measured = 4.0 * std::atan2(sumR, sumL) / grains_test::kPi - 1.0;
+        CHECK_THAT(measured, Catch::Matchers::WithinAbs(static_cast<double>(stored), 1e-4));
+        if (stored > 0.0f) {
+            CHECK(sumR > sumL);
+            ++right;
+        }
+        if (stored < 0.0f) {
+            CHECK(sumL > sumR);
+            ++left;
+        }
+    }
+    CHECK(audible >= 8);
+    CHECK(right > 0);
+    CHECK(left > 0);
+}
+
+TEST_CASE("snapshot: a grain keeps its pan for its whole life, even after a spread change", "[grain_snapshot][pan]")
+{
+    const SampleBuffer src = makeSource(12);
+    GranularEngine e;
+    e.prepare(kSr, 7, grains::InitialTransport::Playing);
+    e.setSource(&src);
+    e.setParams(spread(1.0f));
+    run(e, 20);
+    const GrainSnapshot before = snap(e);
+    REQUIRE(before.count >= 3);
+    int nonZero = 0;
+    for (int i = 0; i < before.count; ++i)
+        if (before.marks[static_cast<std::size_t>(i)].pan != 0) ++nonZero;
+    REQUIRE(nonZero >= 3);
+
+    e.setParams(spread(0.0f));
+    run(e, 20); // 0.2 s: no 1 s grain has finished, so every old slot is still the same grain
+    const GrainSnapshot after = snap(e);
+    int kept = 0;
+    int fresh = 0;
+    for (int j = 0; j < after.count; ++j) {
+        const GrainMark& a = after.marks[static_cast<std::size_t>(j)];
+        bool old = false;
+        for (int i = 0; i < before.count; ++i) {
+            const GrainMark& b = before.marks[static_cast<std::size_t>(i)];
+            if (b.slot != a.slot) continue;
+            old = true;
+            CHECK(a.pan == b.pan);
+            ++kept;
+        }
+        if (!old) {
+            CHECK(a.pan == 0); // born after the change: spread 0
+            ++fresh;
+        }
+    }
+    CHECK(kept >= 3);
+    CHECK(fresh >= 1);
+}
+
+TEST_CASE("snapshot: a reused slot and a stale mark never keep an old pan", "[grain_snapshot][pan]")
+{
+    grains::GrainPool pool;
+    grains::Grain* g = pool.acquire();
+    REQUIRE(g != nullptr);
+    g->pan = 0.75f;
+    pool.release(*g);
+    grains::Grain* again = pool.acquire();
+    REQUIRE(again != nullptr);
+    CHECK(again->pan == 0.0f);
+
+    const SampleBuffer src = makeSource(13);
+    GranularEngine e;
+    e.prepare(kSr, 3, grains::InitialTransport::Playing);
+    e.setSource(&src);
+    e.setParams(spread(0.0f));
+    run(e, 10);
+    GrainSnapshot dirty;
+    for (GrainMark& m : dirty.marks) m.pan = 12345;
+    e.snapshotGrains(dirty);
+    REQUIRE(dirty.count > 0);
+    for (int i = 0; i < dirty.count; ++i) CHECK(dirty.marks[static_cast<std::size_t>(i)].pan == 0);
+}
+
+// Strict form of "largest |pan| above 0.9" at full spread: over several seeds the fan reaches 0.9 of the range.
+TEST_CASE("snapshot: at spread 1 the largest |pan| passes 0.9 in every seed", "[grain_snapshot][pan]")
+{
+    for (const std::uint64_t seed : {1ull, 2ull, 3ull, 5ull}) {
+        INFO("seed=" << seed);
+        const PanSeen seen = watchPan(1.0f, seed);
+        CHECK(seen.marks > 40);
+        CHECK(seen.maxAbs > static_cast<int>(0.9 * 32767.0));
+        CHECK(seen.maxAbs <= 32767); // -32768 is never produced
+    }
+}
+
+// R-GR-11 "Extremes keep pan finite and in range": a saturated pool at the parameter limits.
+TEST_CASE("snapshot: pan stays finite and in [-1, 1] at extreme parameters and a saturated pool", "[grain_snapshot][pan]")
+{
+    const SampleBuffer src = makeSource(14);
+    for (const float spreadValue : {1.0f, 0.5f, 1e30f, -1.0f, std::numeric_limits<float>::quiet_NaN()}) {
+        INFO("spread=" << spreadValue);
+        GranularEngine e;
+        e.prepare(kSr, 9, grains::InitialTransport::Playing);
+        e.setSource(&src);
+        EngineParams p = longGrains(1000.0f);
+        p.panSpread = spreadValue;
+        p.pitchSemitones = 24.0f;
+        p.pitchJitterSemitones = 12.0f;
+        p.positionJitter = 1.0f;
+        p.timingJitter = 1.0f;
+        p.gain = 2.0f;
+        e.setParams(p);
+        run(e, 40);
+        REQUIRE(e.activeGrainCount() == GrainPool::kCapacity);
+        const GrainSnapshot s = snap(e);
+        REQUIRE(s.count == GrainPool::kCapacity);
+        int fan = 0;
+        for (int i = 0; i < s.count; ++i) {
+            const std::int16_t q = s.marks[static_cast<std::size_t>(i)].pan;
+            const float pan = grains::int16ToPan(q);
+            CHECK(std::isfinite(pan));
+            CHECK(pan >= -1.0f);
+            CHECK(pan <= 1.0f);
+            CHECK(q != -32768);
+            if (q != 0) ++fan;
+        }
+        if (spreadValue > 0.0f && std::isfinite(spreadValue)) CHECK(fan > GrainPool::kCapacity / 2);
+        else CHECK(fan == 0); // a negative spread clamps to 0 and NaN falls back to the default 0
+    }
 }
