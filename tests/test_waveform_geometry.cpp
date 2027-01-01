@@ -24,7 +24,7 @@ TEST_CASE("geometry: x to position and back", "[waveform]")
     CHECK(positionToX(xToPosition(100.0f, 400.0f), 400.0f) == Approx(100.0f));
     CHECK(xToPosition(300.0f, 400.0f) == Approx(0.75f));
     for (const float p : {0.0f, 0.1f, 0.5f, 0.999f, 1.0f})
-        CHECK(xToPosition(positionToX(p, 333.0f), 333.0f) == Approx(p).margin(1e-6));
+        CHECK(xToPosition(positionToX(p, 333.0f), 333.0f) == Approx(p).epsilon(0).margin(1e-6));
 }
 
 TEST_CASE("geometry: clamps outside the view", "[waveform]")
@@ -110,15 +110,15 @@ TEST_CASE("effectivePosition: folds the sum in both modes", "[waveform][effectiv
 {
     using grains::effectivePosition;
     using grains::ScanEdge;
-    CHECK(effectivePosition(0.3f, 0.9f, ScanEdge::Wrap) == Approx(0.2f).margin(1e-6));
-    CHECK(effectivePosition(0.3f, 0.9f, ScanEdge::PingPong) == Approx(0.8f).margin(1e-6));
-    CHECK(effectivePosition(0.25f, -0.5f, ScanEdge::Wrap) == Approx(0.75f).margin(1e-6));
-    CHECK(effectivePosition(0.25f, -0.5f, ScanEdge::PingPong) == Approx(0.25f).margin(1e-6));
-    CHECK(effectivePosition(0.6f, 1.0f, ScanEdge::PingPong) == Approx(0.4f).margin(1e-6)); // 2 - 1.6
-    CHECK(effectivePosition(0.6f, 1.0f, ScanEdge::Wrap) == Approx(0.6f).margin(1e-6));
+    CHECK(effectivePosition(0.3f, 0.9f, ScanEdge::Wrap) == Approx(0.2f).epsilon(0).margin(1e-6));
+    CHECK(effectivePosition(0.3f, 0.9f, ScanEdge::PingPong) == Approx(0.8f).epsilon(0).margin(1e-6));
+    CHECK(effectivePosition(0.25f, -0.5f, ScanEdge::Wrap) == Approx(0.75f).epsilon(0).margin(1e-6));
+    CHECK(effectivePosition(0.25f, -0.5f, ScanEdge::PingPong) == Approx(0.25f).epsilon(0).margin(1e-6));
+    CHECK(effectivePosition(0.6f, 1.0f, ScanEdge::PingPong) == Approx(0.4f).epsilon(0).margin(1e-6)); // 2 - 1.6
+    CHECK(effectivePosition(0.6f, 1.0f, ScanEdge::Wrap) == Approx(0.6f).epsilon(0).margin(1e-6));
     CHECK(effectivePosition(0.5f, 0.5f, ScanEdge::PingPong) == 1.0f); // the sum lands on the end
     CHECK(effectivePosition(0.5f, 0.5f, ScanEdge::Wrap) == 1.0f);
-    CHECK(effectivePosition(0.5f, 1.5f, ScanEdge::PingPong) == Approx(0.0f).margin(1e-6)); // 2.0
+    CHECK(effectivePosition(0.5f, 1.5f, ScanEdge::PingPong) == Approx(0.0f).epsilon(0).margin(1e-6)); // 2.0
     for (float off = 0.0f; off < 2.0f; off += 0.0625f)
         for (const ScanEdge m : {ScanEdge::Wrap, ScanEdge::PingPong}) {
             const float v = effectivePosition(0.7f, off, m);

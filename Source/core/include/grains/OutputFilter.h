@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <grains/ParamLimits.h>
 #include <grains/StateVariableFilter.h>
 
 #include <algorithm>
@@ -26,10 +27,10 @@ class OutputFilter {
 public:
     static constexpr double kRampSeconds = 0.020;   // type / Off crossfade
     static constexpr double kSmoothSeconds = 0.010; // cutoff and Q glide time constant
-    static constexpr double kCutoffMinHz = 20.0;
-    static constexpr double kCutoffMaxHz = 20000.0;
+    static constexpr double kCutoffMinHz = limits::kFilterCutoffMin; // the parameter range, one source of truth
+    static constexpr double kCutoffMaxHz = limits::kFilterCutoffMax;
     static constexpr double kNyquistFraction = 0.45; // the cutoff never exceeds this share of fs
-    static constexpr double kKMax = 1.4142135623730951; // k = 1 / Q at resonance 0: Q = 0.707
+    static constexpr double kKMax = 1.4142135623730951; // k = 1 / Q at resonance 0: sqrt(2), Q = 0.707 rounded
     static constexpr double kKMin = 0.1;                // k at resonance 1: Q = 10
 
     // k = 1 / Q, log-spaced between Q = 0.707 (r = 0) and Q = 10 (r = 1). r is clamped to [0, 1];
@@ -42,7 +43,7 @@ public:
 
     static double qFromResonance(double r) noexcept { return 1.0 / kFromResonance(r); }
 
-    // The cutoff the filter really uses: clamped to [20 Hz, 20 kHz] (NaN counts as 20 Hz), then to
+    // The cutoff the filter really uses: clamped to [kCutoffMinHz, kCutoffMaxHz] (NaN counts as the minimum), then to
     // 0.45 x the sample rate so g stays well below the tan pole.
     static double effectiveCutoff(double cutoffHz, double sampleRate) noexcept
     {

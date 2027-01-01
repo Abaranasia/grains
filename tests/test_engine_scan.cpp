@@ -152,6 +152,7 @@ private:
 };
 
 // Tolerance of one source sample is 1e-5; the float head position adds only ~1e-7.
+// The tolerance is absolute: Approx checks pair it with epsilon(0), WithinAbs has no relative slack.
 constexpr double kTol = 1.0e-6;
 
 // Wrap-jitter oracle (R-GR-12), independent of ScanMath. The engine draws pos, pitch, pan, then the
@@ -202,9 +203,6 @@ Placement oraclePlacement(double sum, float jitter, float draw, ScanEdge edge, b
     return pl;
 }
 
-// 1e-6 of the source length, enforced: the epsilon(0) keeps Catch2 from OR-ing in a relative slack.
-constexpr double kWrapTol = 1.0e-6;
-
 } // namespace
 
 // Characterisation, captured on the base commit before any scan code existed (R-GR-12 "Zero scan is
@@ -223,27 +221,27 @@ TEST_CASE("scan: the offset is scan * 1 s after one second at any sample rate", 
         Rig rig(gridParams(0.5f, 0.25f), sr);
         CHECK(rig.engine().scanOffset() == 0.0);
         rig.advanceTo(static_cast<int>(sr));
-        CHECK(rig.engine().scanOffset() == Approx(0.25).margin(1e-12));
+        CHECK(rig.engine().scanOffset() == Approx(0.25).epsilon(0).margin(1e-12));
     }
     Rig neg(gridParams(0.5f, -0.5f));
     neg.advanceTo(24000);
-    CHECK(neg.engine().scanOffset() == Approx(-0.25).margin(1e-12));
+    CHECK(neg.engine().scanOffset() == Approx(-0.25).epsilon(0).margin(1e-12));
 }
 
 TEST_CASE("scan: grains start at anchor + scan * t / sampleRate", "[scan]")
 {
     Rig rig(gridParams(0.0f, 0.5f)); // anchor 0, jitter 0, +0.5 length/s
-    CHECK(rig.startAt(0) == Approx(0.0).margin(kTol));
-    CHECK(rig.startAt(24000) == Approx(0.25).margin(kTol));
-    CHECK(rig.startAt(48000) == Approx(0.5).margin(kTol));
-    CHECK(rig.startAt(72000) == Approx(0.75).margin(kTol));
+    CHECK(rig.startAt(0) == Approx(0.0).epsilon(0).margin(kTol));
+    CHECK(rig.startAt(24000) == Approx(0.25).epsilon(0).margin(kTol));
+    CHECK(rig.startAt(48000) == Approx(0.5).epsilon(0).margin(kTol));
+    CHECK(rig.startAt(72000) == Approx(0.75).epsilon(0).margin(kTol));
 }
 
 TEST_CASE("scan: a negative scan moves backwards from the anchor", "[scan]")
 {
     Rig rig(gridParams(0.5f, -0.25f));
-    CHECK(rig.startAt(0) == Approx(0.5).margin(kTol));
-    CHECK(rig.startAt(48000) == Approx(0.25).margin(kTol)); // 1 s: 0.5 - 0.25
+    CHECK(rig.startAt(0) == Approx(0.5).epsilon(0).margin(kTol));
+    CHECK(rig.startAt(48000) == Approx(0.25).epsilon(0).margin(kTol)); // 1 s: 0.5 - 0.25
 }
 
 namespace {
@@ -316,9 +314,9 @@ TEST_CASE("scan: grain starts agree across sample rates at equal elapsed seconds
     const double a = lo.startAt(44100);
     const double b = mid.startAt(48000);
     const double c = hi.startAt(96000);
-    CHECK(a == Approx(0.57).margin(kTol));
-    CHECK(b == Approx(a).margin(1.0 / 44100.0)); // within one sample at the lower rate
-    CHECK(c == Approx(a).margin(1.0 / 44100.0));
+    CHECK(a == Approx(0.57).epsilon(0).margin(kTol));
+    CHECK(b == Approx(a).epsilon(0).margin(1.0 / 44100.0)); // within one sample at the lower rate
+    CHECK(c == Approx(a).epsilon(0).margin(1.0 / 44100.0));
 }
 
 // R-GR-12 "Wrap at both ends".
@@ -335,7 +333,7 @@ TEST_CASE("scan: the read point wraps around both source ends", "[scan][wrap]")
     for (const Case& c : cases) {
         INFO("anchor=" << c.anchor << " scan=" << c.scan);
         Rig rig(gridParams(c.anchor, c.scan));
-        CHECK(rig.startAt(24000) == Approx(c.expected).margin(kTol)); // 0.5 s
+        CHECK(rig.startAt(24000) == Approx(c.expected).epsilon(0).margin(kTol)); // 0.5 s
     }
 }
 
@@ -368,7 +366,7 @@ TEST_CASE("scan: jitter wraps across the seam in Wrap", "[scan][wrap][wrapjitter
         const double got = rig.startAt(k * kPeriod);
         CHECK(got >= -kTol);
         CHECK(got <= 1.0 + kTol);
-        CHECK_THAT(got, Catch::Matchers::WithinAbs(pl.start, kWrapTol));
+        CHECK_THAT(got, Catch::Matchers::WithinAbs(pl.start, kTol));
     }
     CHECK(wrappedHigh > 0); // the run wraps the jitter past the top ...
     CHECK(wrappedLow > 0);  // ... and past the bottom after the first spawn
@@ -380,15 +378,15 @@ TEST_CASE("scan: the offset is continuous across a scan change", "[scan][rebase]
     Rig rig(gridParams(0.25f, 0.5f));
     rig.advanceTo(48000); // 1 s
     const double before = rig.engine().scanOffset();
-    REQUIRE(before == Approx(0.5).margin(1e-12));
+    REQUIRE(before == Approx(0.5).epsilon(0).margin(1e-12));
     EngineParams p = gridParams(0.25f, -0.5f);
     rig.engine().setParams(p);
     CHECK(rig.engine().scanOffset() == before); // no jump at the change
     rig.advanceTo(72000);                       // 0.5 s later at -0.5
-    CHECK(rig.engine().scanOffset() == Approx(0.25).margin(1e-12));
+    CHECK(rig.engine().scanOffset() == Approx(0.25).epsilon(0).margin(1e-12));
     // The grain spawned at 1.5 s starts 0.25 of a source length behind the one at 1 s, i.e. where
     // anchor 0.25 + 0.25 puts it.
-    CHECK(rig.startAt(72000) == Approx(0.5).margin(kTol));
+    CHECK(rig.startAt(72000) == Approx(0.5).epsilon(0).margin(kTol));
 }
 
 TEST_CASE("scan: a rebase keeps the offset when the change lands on the wrap", "[scan][rebase]")
@@ -398,7 +396,7 @@ TEST_CASE("scan: a rebase keeps the offset when the change lands on the wrap", "
     rig.engine().setParams(gridParams(0.5f, 0.25f));
     // The base is kept modulo 1, so the read point (anchor + offset folded) is unchanged.
     const double off = rig.engine().scanOffset();
-    CHECK(off - std::floor(off) == Approx(0.5).margin(1e-12));
+    CHECK(off - std::floor(off) == Approx(0.5).epsilon(0).margin(1e-12));
 }
 
 // R-GR-12 "Offset holds when scan returns to 0".
@@ -407,13 +405,13 @@ TEST_CASE("scan: the offset holds when scan returns to 0", "[scan][rebase]")
     Rig rig(gridParams(0.25f, 0.5f));
     rig.advanceTo(48000);
     rig.engine().setParams(gridParams(0.25f, 0.0f));
-    CHECK(rig.engine().scanOffset() == Approx(0.5).margin(1e-12));
+    CHECK(rig.engine().scanOffset() == Approx(0.5).epsilon(0).margin(1e-12));
     rig.advanceTo(96000);
-    CHECK(rig.engine().scanOffset() == Approx(0.5).margin(1e-12)); // still held a second later
-    CHECK(rig.startAt(96000) == Approx(0.75).margin(kTol));         // fold(0.25 + 0.5), not the anchor
+    CHECK(rig.engine().scanOffset() == Approx(0.5).epsilon(0).margin(1e-12)); // still held a second later
+    CHECK(rig.startAt(96000) == Approx(0.75).epsilon(0).margin(kTol));         // fold(0.25 + 0.5), not the anchor
     // Applying the same scan twice is not a change.
     rig.engine().setParams(gridParams(0.25f, 0.0f));
-    CHECK(rig.engine().scanOffset() == Approx(0.5).margin(1e-12));
+    CHECK(rig.engine().scanOffset() == Approx(0.5).epsilon(0).margin(1e-12));
 }
 
 namespace {
@@ -457,7 +455,7 @@ TEST_CASE("scan: Play starts from offset 0 and a completed stop resets it", "[sc
     CHECK(e.scanOffset() == 0.0);
     e.setPlaying(true);
     const Pcm first = renderCapture(e, 48000);
-    CHECK(e.scanOffset() == Approx(0.5).margin(1e-12)); // exactly the time since Play
+    CHECK(e.scanOffset() == Approx(0.5).epsilon(0).margin(1e-12)); // exactly the time since Play
     e.setPlaying(false);
     renderBlocks(e, 4800); // the ~20 ms fade-out completes inside
     REQUIRE(e.transportState() == grains::TransportGate::State::Stopped);
@@ -500,23 +498,23 @@ TEST_CASE("scan: stopNow, setSource and prepare reset the offset", "[scan][reset
     e.setParams(busyScan(0.5f));
 
     renderBlocks(e, 48000);
-    REQUIRE(e.scanOffset() == Approx(0.5).margin(1e-12));
+    REQUIRE(e.scanOffset() == Approx(0.5).epsilon(0).margin(1e-12));
     e.stopNow();
     CHECK(e.scanOffset() == 0.0);
 
     e.setPlaying(true);
     renderBlocks(e, 24000);
-    REQUIRE(e.scanOffset() == Approx(0.25).margin(1e-12));
+    REQUIRE(e.scanOffset() == Approx(0.25).epsilon(0).margin(1e-12));
     e.setSource(&other); // a new load restarts the scan; the transport keeps playing
     CHECK(e.scanOffset() == 0.0);
     CHECK(e.transportState() == grains::TransportGate::State::Playing);
     renderBlocks(e, 12000);
-    CHECK(e.scanOffset() == Approx(0.125).margin(1e-12)); // counts from the load, not from Play
+    CHECK(e.scanOffset() == Approx(0.125).epsilon(0).margin(1e-12)); // counts from the load, not from Play
 
     e.prepare(kSr, 9, InitialTransport::Playing);
     CHECK(e.scanOffset() == 0.0);
     renderBlocks(e, 24000);
-    CHECK(e.scanOffset() == Approx(0.25).margin(1e-12)); // the stored scan survives prepare
+    CHECK(e.scanOffset() == Approx(0.25).epsilon(0).margin(1e-12)); // the stored scan survives prepare
 }
 
 TEST_CASE("scan: a reset keeps the stored scan and a held offset is dropped", "[scan][reset]")
@@ -528,13 +526,13 @@ TEST_CASE("scan: a reset keeps the stored scan and a held offset is dropped", "[
     e.setParams(busyScan(0.5f));
     renderBlocks(e, 48000);
     e.setParams(busyScan(0.0f)); // offset held at 0.5
-    REQUIRE(e.scanOffset() == Approx(0.5).margin(1e-12));
+    REQUIRE(e.scanOffset() == Approx(0.5).epsilon(0).margin(1e-12));
     e.stopNow();
     CHECK(e.scanOffset() == 0.0); // reset beats hold
     e.setParams(busyScan(0.5f));
     e.setPlaying(true);
     renderBlocks(e, 24000);
-    CHECK(e.scanOffset() == Approx(0.25).margin(1e-12));
+    CHECK(e.scanOffset() == Approx(0.25).epsilon(0).margin(1e-12));
 }
 
 // R-TG-4 "Redundant Play keeps the offset".
@@ -554,7 +552,7 @@ TEST_CASE("scan: a redundant Play does not reset the offset", "[scan][reset]")
         oa.l.insert(oa.l.end(), x.l.begin(), x.l.end());
         ob.l.insert(ob.l.end(), y.l.begin(), y.l.end());
     }
-    CHECK(a.scanOffset() == Approx(0.5 * 375 * 128 / 48000.0).margin(1e-12));
+    CHECK(a.scanOffset() == Approx(0.5 * 375 * 128 / 48000.0).epsilon(0).margin(1e-12));
     CHECK(a.scanOffset() == b.scanOffset());
     CHECK(bitEqual(oa.l, ob.l));
 }
@@ -566,14 +564,14 @@ TEST_CASE("scan: test seam reaches a raw offset of 1e6", "[scan][seam]")
     Rig rig(gridParams(0.5f, 1.0f));
     REQUIRE(rig.engine().scanOffset() == 0.0);
     rig.engine().advanceElapsedForTest(48000LL * 1000000LL);
-    CHECK(rig.engine().scanOffset() == Approx(1.0e6).margin(1e-6));
+    CHECK(rig.engine().scanOffset() == Approx(1.0e6).epsilon(0).margin(1e-6));
     rig.engine().advanceElapsedForTest(24000); // composes with what follows
-    CHECK(rig.engine().scanOffset() == Approx(1.0e6 + 0.5).margin(1e-6));
+    CHECK(rig.engine().scanOffset() == Approx(1.0e6 + 0.5).epsilon(0).margin(1e-6));
 
     rig.engine().stopNow(); // every reset path zeroes the seam's effect too
     CHECK(rig.engine().scanOffset() == 0.0);
     rig.engine().advanceElapsedForTest(48000LL * 10LL);
-    REQUIRE(rig.engine().scanOffset() == Approx(10.0).margin(1e-9));
+    REQUIRE(rig.engine().scanOffset() == Approx(10.0).epsilon(0).margin(1e-9));
     rig.engine().setSource(nullptr);
     CHECK(rig.engine().scanOffset() == 0.0);
 }
@@ -631,37 +629,37 @@ TEST_CASE("scan edge: Wrap with a rebase matches the unreduced wrap within 1e-6"
     rig.advanceTo(110400);            // 2.3 s: offset 1.15
     rig.engine().setParams(gridParams(0.25f, -0.25f));
     // Offset at 2.5 s = 1.15 - 0.25 * (9600 / 48000) = 1.1; unreduced wrap(0.25 + 1.1) = 0.35.
-    CHECK(rig.startAt(120000) == Approx(0.35).margin(kTol));
+    CHECK(rig.startAt(120000) == Approx(0.35).epsilon(0).margin(kTol));
     // At 3.5 s: 1.15 - 0.25 * 1.2 = 0.85; wrap(1.1) = 0.1.
-    CHECK(rig.startAt(168000) == Approx(0.1).margin(kTol));
+    CHECK(rig.startAt(168000) == Approx(0.1).epsilon(0).margin(kTol));
 }
 
 // R-GR-12 "Ping-pong reflects at both ends": never wraps to 0 at the far end.
 TEST_CASE("scan edge: Ping-pong reflects at both ends", "[scan][edge]")
 {
     Rig rig(ppGrid(0.0f, 0.5f));
-    CHECK(rig.startAt(0) == Approx(0.0).margin(kTol));
-    CHECK(rig.startAt(48000) == Approx(0.5).margin(kTol));
-    CHECK(rig.startAt(96000) == Approx(1.0).margin(kEndTol)); // 2 s: the far end, not a wrap to 0
-    CHECK(rig.startAt(120000) == Approx(0.75).margin(kTol));  // 2.5 s: reflected
-    CHECK(rig.startAt(144000) == Approx(0.5).margin(kTol));   // 3 s
-    CHECK(rig.startAt(192000) == Approx(0.0).margin(kTol));   // 4 s: back at the near end
+    CHECK(rig.startAt(0) == Approx(0.0).epsilon(0).margin(kTol));
+    CHECK(rig.startAt(48000) == Approx(0.5).epsilon(0).margin(kTol));
+    CHECK(rig.startAt(96000) == Approx(1.0).epsilon(0).margin(kEndTol)); // 2 s: the far end, not a wrap to 0
+    CHECK(rig.startAt(120000) == Approx(0.75).epsilon(0).margin(kTol));  // 2.5 s: reflected
+    CHECK(rig.startAt(144000) == Approx(0.5).epsilon(0).margin(kTol));   // 3 s
+    CHECK(rig.startAt(192000) == Approx(0.0).epsilon(0).margin(kTol));   // 4 s: back at the near end
 }
 
 TEST_CASE("scan edge: Ping-pong reflects when scanning backwards", "[scan][edge]")
 {
     Rig pp(ppGrid(0.25f, -1.0f));
-    CHECK(pp.startAt(24000) == Approx(0.25).margin(kTol)); // fold(-0.25) = 0.25
+    CHECK(pp.startAt(24000) == Approx(0.25).epsilon(0).margin(kTol)); // fold(-0.25) = 0.25
     Rig wrap(gridParams(0.25f, -1.0f));
-    CHECK(wrap.startAt(24000) == Approx(0.75).margin(kTol)); // the Wrap counterpart wraps instead
+    CHECK(wrap.startAt(24000) == Approx(0.75).epsilon(0).margin(kTol)); // the Wrap counterpart wraps instead
 }
 
 TEST_CASE("scan edge: Ping-pong preserves 1.0", "[scan][edge]")
 {
     Rig held(ppGrid(1.0f, 0.0f)); // position 1.0, no scan: the anchor stays 1.0, not 0
-    CHECK(held.startAt(0) == Approx(1.0).margin(kEndTol));
+    CHECK(held.startAt(0) == Approx(1.0).epsilon(0).margin(kEndTol));
     Rig exact(ppGrid(0.5f, 0.5f)); // the folded sum is exactly 1.0 at 1 s
-    CHECK(exact.startAt(48000) == Approx(1.0).margin(kEndTol));
+    CHECK(exact.startAt(48000) == Approx(1.0).epsilon(0).margin(kEndTol));
 }
 
 // R-GR-12 "Fold precedes the jitter clamp in Ping-pong": the oracle replays the engine's rng.
@@ -695,7 +693,7 @@ TEST_CASE("scan edge: the fold happens before the jitter clamp in Ping-pong", "[
         const double got = rig.startAt(k * kPeriod);
         CHECK(got >= -kTol);
         CHECK(got <= 1.0 + kTol);
-        CHECK(got == Approx(expected).margin(kTol));
+        CHECK(got == Approx(expected).epsilon(0).margin(kTol));
     }
     CHECK(reflected > 15);  // the run is mostly inside the reflected half
     CHECK(clampedLow > 0);  // a jitter draw reaches below 0 there: clamped, never reflected
@@ -710,9 +708,9 @@ TEST_CASE("scan edge: position moves the anchor, not the offset", "[scan][edge]"
     EngineParams p = ppGrid(0.1f, 0.5f);
     rig.engine().setParams(p);
     CHECK(rig.engine().scanOffset() == held); // a position change is not a rebase
-    CHECK(rig.startAt(72000) == Approx(0.85).margin(kTol)); // fold(0.1 + 0.75)
+    CHECK(rig.startAt(72000) == Approx(0.85).epsilon(0).margin(kTol)); // fold(0.1 + 0.75)
     rig.engine().setParams(ppGrid(0.6f, 0.5f));
-    CHECK(rig.startAt(96000) == Approx(0.4).margin(kTol)); // fold(0.6 + 1.0) = 2 - 1.6, reflected
+    CHECK(rig.startAt(96000) == Approx(0.4).epsilon(0).margin(kTol)); // fold(0.6 + 1.0) = 2 - 1.6, reflected
 }
 
 // R-GR-6 / R-GR-12 "Block-split and sample-rate independence in Ping-pong".
@@ -739,9 +737,9 @@ TEST_CASE("scan edge: Ping-pong start positions agree across sample rates", "[sc
     const double a = lo.startAt(3 * 44100);
     const double b = mid.startAt(3 * 48000);
     const double c = hi.startAt(3 * 96000);
-    CHECK(a == Approx(0.69).margin(kTol));
-    CHECK(b == Approx(a).margin(1.0 / 44100.0));
-    CHECK(c == Approx(a).margin(1.0 / 44100.0));
+    CHECK(a == Approx(0.69).epsilon(0).margin(kTol));
+    CHECK(b == Approx(a).epsilon(0).margin(1.0 / 44100.0));
+    CHECK(c == Approx(a).epsilon(0).margin(1.0 / 44100.0));
 }
 
 // R-GR-12 "Ping-pong determinism and restart".
@@ -760,7 +758,7 @@ TEST_CASE("scan edge: Ping-pong is deterministic and a restart returns to the an
     const Pcm twin = renderCapture(b, 96000);
     CHECK(bitEqual(first.l, twin.l));
     CHECK(bitEqual(first.r, twin.r));
-    CHECK(a.scanOffset() == Approx(0.37 * 2.0).margin(1e-9));
+    CHECK(a.scanOffset() == Approx(static_cast<double>(0.37f) * 2.0).epsilon(0).margin(1e-9));
 
     a.setPlaying(false);
     renderBlocks(a, 4800);
@@ -778,9 +776,9 @@ TEST_CASE("scan edge: a rebase reduces modulo 2 in the reflected half", "[scan][
     Rig rig(ppGrid(0.25f, 0.75f));
     rig.advanceTo(96000); // 2 s: offset 1.5, reflected, effective 0.25
     rig.engine().setParams(ppGrid(0.25f, 0.25f));
-    CHECK(rig.engine().scanOffset() == Approx(1.5).margin(1e-12)); // < 2: unchanged by the reduction
-    CHECK(rig.startAt(96000) == Approx(0.25).margin(kTol));        // continuous across the change
-    CHECK(rig.startAt(144000) == Approx(0.0).margin(kTol));        // fold(0.25 + 1.75) = fold(2.0)
+    CHECK(rig.engine().scanOffset() == Approx(1.5).epsilon(0).margin(1e-12)); // < 2: unchanged by the reduction
+    CHECK(rig.startAt(96000) == Approx(0.25).epsilon(0).margin(kTol));        // continuous across the change
+    CHECK(rig.startAt(144000) == Approx(0.0).epsilon(0).margin(kTol));        // fold(0.25 + 1.75) = fold(2.0)
 }
 
 TEST_CASE("scan edge: a rebase of an offset past 2 lands in [0, 2)", "[scan][edge][rebase]")
@@ -788,8 +786,8 @@ TEST_CASE("scan edge: a rebase of an offset past 2 lands in [0, 2)", "[scan][edg
     Rig rig(ppGrid(0.25f, 0.75f));
     rig.advanceTo(240000); // 5 s: offset 3.75, effective 2 - fold... u = 1.75 -> 0.25 + 3.75 = 4.0 -> 0.0
     rig.engine().setParams(ppGrid(0.25f, 0.25f));
-    CHECK(rig.engine().scanOffset() == Approx(1.75).margin(1e-12)); // 3.75 mod 2
-    CHECK(rig.startAt(240000) == Approx(0.0).margin(kTol));
+    CHECK(rig.engine().scanOffset() == Approx(1.75).epsilon(0).margin(1e-12)); // 3.75 mod 2
+    CHECK(rig.startAt(240000) == Approx(0.0).epsilon(0).margin(kTol));
 }
 
 // R-GR-12 "Rebase after a very long scan stays bounded", reached through the test seam.
@@ -801,14 +799,14 @@ TEST_CASE("scan edge: a rebase after a very long scan stays bounded", "[scan][ed
             Rig rig(withEdge(gridParams(0.3f, 1.0f), edge));
             rig.engine().advanceElapsedForTest(48000LL * seconds);
             rig.advanceTo(12000); // offset = seconds + 0.25
-            REQUIRE(rig.engine().scanOffset() == Approx(static_cast<double>(seconds) + 0.25).margin(1e-6));
+            REQUIRE(rig.engine().scanOffset() == Approx(static_cast<double>(seconds) + 0.25).epsilon(0).margin(1e-6));
             rig.engine().setParams(withEdge(gridParams(0.3f, 0.5f), edge));
             const double off = rig.engine().scanOffset();
             CHECK(off >= 0.0);
             CHECK(off < 2.0);
-            CHECK(off == Approx(0.25).margin(1e-6));
+            CHECK(off == Approx(0.25).epsilon(0).margin(1e-6));
             // Continuous: 0.3 + 0.25 + 0.5 * 0.25 s = 0.675 in both modes (even second counts).
-            CHECK(rig.startAt(24000) == Approx(0.675).margin(kTol));
+            CHECK(rig.startAt(24000) == Approx(0.675).epsilon(0).margin(kTol));
             Pcm out;
             std::vector<float> l(4800), r(4800);
             rig.engine().process(l.data(), r.data(), 4800);
@@ -825,11 +823,11 @@ TEST_CASE("scan edge: a mode change Wrap to Ping-pong is continuous", "[scan][ed
     Rig rig(gridParams(0.25f, 0.5f)); // Wrap
     rig.advanceTo(120000);            // 2.5 s: offset 1.25, effective 0.5
     rig.engine().setParams(ppGrid(0.25f, 0.5f));
-    CHECK(rig.startAt(120000) == Approx(0.5).margin(kTol));
-    CHECK(rig.startAt(144000) == Approx(0.75).margin(kTol));
-    CHECK(rig.startAt(168000) == Approx(1.0).margin(kEndTol)); // the far end: base 0.25 + 0.5 = 1.0 - 0.25
-    CHECK(rig.startAt(192000) == Approx(0.75).margin(kTol));   // reflected; Wrap would be 0.25
-    CHECK(rig.startAt(240000) == Approx(0.25).margin(kTol));   // 1.75 reflected; Wrap would be 0.75
+    CHECK(rig.startAt(120000) == Approx(0.5).epsilon(0).margin(kTol));
+    CHECK(rig.startAt(144000) == Approx(0.75).epsilon(0).margin(kTol));
+    CHECK(rig.startAt(168000) == Approx(1.0).epsilon(0).margin(kEndTol)); // the far end: base 0.25 + 0.5 = 1.0 - 0.25
+    CHECK(rig.startAt(192000) == Approx(0.75).epsilon(0).margin(kTol));   // reflected; Wrap would be 0.25
+    CHECK(rig.startAt(240000) == Approx(0.25).epsilon(0).margin(kTol));   // 1.75 reflected; Wrap would be 0.75
 }
 
 TEST_CASE("scan edge: a mode change Ping-pong to Wrap is continuous", "[scan][edge][mode]")
@@ -837,10 +835,10 @@ TEST_CASE("scan edge: a mode change Ping-pong to Wrap is continuous", "[scan][ed
     Rig rig(ppGrid(0.25f, 0.75f));
     rig.advanceTo(96000); // 2 s: offset 1.5, effective 0.25 in the reflected half
     rig.engine().setParams(gridParams(0.25f, 0.75f)); // Wrap
-    CHECK(rig.startAt(96000) == Approx(0.25).margin(kTol)); // no jump
+    CHECK(rig.startAt(96000) == Approx(0.25).epsilon(0).margin(kTol)); // no jump
     // Direction is not continuous: Wrap resumes upwards, 0.25 + 0.75 * 0.5 s = 0.625.
-    CHECK(rig.startAt(120000) == Approx(0.625).margin(kTol));
-    CHECK(rig.startAt(168000) == Approx(0.375).margin(kTol)); // 1.375 wraps
+    CHECK(rig.startAt(120000) == Approx(0.625).epsilon(0).margin(kTol));
+    CHECK(rig.startAt(168000) == Approx(0.375).epsilon(0).margin(kTol)); // 1.375 wraps
 }
 
 TEST_CASE("scan edge: a mode change at offset 0 leaves the anchor", "[scan][edge][mode]")
@@ -865,8 +863,8 @@ TEST_CASE("scan edge: a mode change at offset 0 leaves the anchor", "[scan][edge
     // The anchor itself: every grain starts at the position, in either mode.
     Rig first(ppGrid(0.4f, 0.0f));
     Rig second(gridParams(0.4f, 0.0f));
-    CHECK(first.startAt(24000) == Approx(0.4).margin(kTol));
-    CHECK(second.startAt(24000) == Approx(0.4).margin(kTol));
+    CHECK(first.startAt(24000) == Approx(0.4).epsilon(0).margin(kTol));
+    CHECK(second.startAt(24000) == Approx(0.4).epsilon(0).margin(kTol));
 }
 
 TEST_CASE("scan edge: a simultaneous scan and mode change rebases once", "[scan][edge][mode]")
@@ -877,9 +875,9 @@ TEST_CASE("scan edge: a simultaneous scan and mode change rebases once", "[scan]
     const double off = rig.engine().scanOffset();
     CHECK(off >= 0.0);
     CHECK(off < 2.0);
-    CHECK(off == Approx(0.25).margin(1e-12));                // fold(0.5) - 0.25, reduced
-    CHECK(rig.startAt(120000) == Approx(0.5).margin(kTol));  // continuous at the change
-    CHECK(rig.startAt(144000) == Approx(0.375).margin(kTol)); // 0.25 + 0.25 - 0.125 = 0.375 afterwards
+    CHECK(off == Approx(0.25).epsilon(0).margin(1e-12));                // fold(0.5) - 0.25, reduced
+    CHECK(rig.startAt(120000) == Approx(0.5).epsilon(0).margin(kTol));  // continuous at the change
+    CHECK(rig.startAt(144000) == Approx(0.375).epsilon(0).margin(kTol)); // 0.25 + 0.25 - 0.125 = 0.375 afterwards
 }
 
 // R-GR-12 "Reset paths restore the anchor in both modes".
@@ -911,7 +909,7 @@ TEST_CASE("scan edge: every reset path restores the anchor in both modes", "[sca
             e.setParams(withEdge(gridParams(kAnchor, 0.5f), edge));
             renderBlocks(e, 48000);
             e.setParams(withEdge(gridParams(kAnchor, 0.0f), edge));
-            REQUIRE(e.scanOffset() == Approx(0.5).margin(1e-12));
+            REQUIRE(e.scanOffset() == Approx(0.5).epsilon(0).margin(1e-12));
         };
         GranularEngine e;
         e.prepare(kSr, 5, InitialTransport::Playing);
@@ -921,20 +919,20 @@ TEST_CASE("scan edge: every reset path restores the anchor in both modes", "[sca
         hold(e);
         e.prepare(kSr, 5, InitialTransport::Playing);
         CHECK(e.scanOffset() == 0.0);
-        CHECK(activeStart(e) == Approx(kAnchor).margin(2e-5));
+        CHECK(activeStart(e) == Approx(kAnchor).epsilon(0).margin(2e-5));
 
         INFO("path=stopNow");
         hold(e);
         e.stopNow();
         CHECK(e.scanOffset() == 0.0);
         e.setPlaying(true);
-        CHECK(activeStart(e) == Approx(kAnchor).margin(2e-5));
+        CHECK(activeStart(e) == Approx(kAnchor).epsilon(0).margin(2e-5));
 
         INFO("path=setSource");
         hold(e);
         e.setSource(&src);
         CHECK(e.scanOffset() == 0.0);
-        CHECK(activeStart(e) == Approx(kAnchor).margin(2e-5));
+        CHECK(activeStart(e) == Approx(kAnchor).epsilon(0).margin(2e-5));
 
         INFO("path=fade-out completion then restart");
         hold(e);
@@ -943,8 +941,8 @@ TEST_CASE("scan edge: every reset path restores the anchor in both modes", "[sca
         REQUIRE(e.transportState() == grains::TransportGate::State::Stopped);
         CHECK(e.scanOffset() == 0.0); // fade-out completion
         e.setPlaying(true);           // Stopped -> Starting restart
-        CHECK(activeStart(e) == Approx(kAnchor).margin(2e-5));
-        CHECK(e.scanOffset() == Approx(0.0).margin(0.01)); // only the few blocks since the restart
+        CHECK(activeStart(e) == Approx(kAnchor).epsilon(0).margin(2e-5));
+        CHECK(e.scanOffset() == Approx(0.0).epsilon(0).margin(0.01)); // only the few blocks since the restart
     }
 }
 
@@ -999,7 +997,7 @@ TEST_CASE("scan edge: the effective position equals the engine start position", 
         const double effective = grains::scan::fold(static_cast<double>(kAnchor) + snap.scanOffset, snap.edgeMode);
         if (c.edge == ScanEdge::PingPong && static_cast<double>(kAnchor) + snap.scanOffset > 1.0) ++reflectedChecks;
         const int next = (c.holdAt / 24000 + 1) * 24000; // the next spawn on the grid
-        CHECK(rig.startAt(next) == Approx(effective).margin(1.0e-5));
+        CHECK(rig.startAt(next) == Approx(effective).epsilon(0).margin(1.0e-5));
     }
     CHECK(reflectedChecks >= 2); // the Ping-pong cases include reflected half-cycles
 }
@@ -1014,8 +1012,8 @@ TEST_CASE("scan edge: the effective position survives a mode change with a hold"
     rig.engine().snapshotGrains(snap);
     CHECK(snap.edgeMode == ScanEdge::PingPong);
     const double effective = grains::scan::fold(static_cast<double>(kAnchor) + snap.scanOffset, snap.edgeMode);
-    CHECK(effective == Approx(0.83).margin(1.0e-5));
-    CHECK(rig.startAt(96000) == Approx(effective).margin(1.0e-5));
+    CHECK(effective == Approx(0.83).epsilon(0).margin(1.0e-5));
+    CHECK(rig.startAt(96000) == Approx(effective).epsilon(0).margin(1.0e-5));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1059,7 +1057,7 @@ Tally checkSpawns(Rig& rig, const std::vector<float>& draws, int from, int to, f
         const double got = rig.startAt(sample);
         t.lo = std::min(t.lo, got);
         t.hi = std::max(t.hi, got);
-        CHECK_THAT(got, Catch::Matchers::WithinAbs(pl.start, kWrapTol));
+        CHECK_THAT(got, Catch::Matchers::WithinAbs(pl.start, kTol));
     }
     return t;
 }
@@ -1102,7 +1100,7 @@ TEST_CASE("wrap-jitter: jitter 0 places the grain at the folded anchor exactly",
         const double sum = static_cast<double>(0.8f) + offset;
         const double folded = sum <= 1.0 ? sum : sum - std::floor(sum);
         INFO("k=" << k);
-        CHECK_THAT(rig.startAt(k * kJitterPeriod), Catch::Matchers::WithinAbs(std::min(folded, (kLast - 2.0) / kLast), kWrapTol));
+        CHECK_THAT(rig.startAt(k * kJitterPeriod), Catch::Matchers::WithinAbs(std::min(folded, (kLast - 2.0) / kLast), kTol));
     }
 }
 
@@ -1216,6 +1214,27 @@ TEST_CASE("wrap-jitter: every reset path clamps again", "[scan][wrapjitter][rese
     }
 }
 
+// R-GR-12 "Offset returning exactly to 0 by scan clamps again": scan 1.0 for 2 s makes the raw offset
+// exactly 2.0; the following scan change rebases it modulo 2 to exactly 0 without any reset path.
+TEST_CASE("wrap-jitter: an offset that returns exactly to 0 by scan clamps again", "[scan][wrapjitter]")
+{
+    constexpr float kPos = 0.5f;
+    constexpr float kJit = 1.0f;
+    Rig rig(jitterGrid(kPos, 1.0f, kJit), kSr, kJitterSeed);
+    const std::vector<float> draws = positionDraws(kJitterSeed, 60);
+
+    const Tally live = checkSpawns(rig, draws, 20, 36, kPos, kJit, ScanEdge::Wrap); // control: scanning, wraps
+    CHECK(live.wrapped > 2);
+    CHECK(live.clamped == 0);
+
+    rig.advanceTo(96000); // 2 s: the raw offset is exactly 2.0
+    rig.engine().setParams(jitterGrid(kPos, 0.0f, kJit));
+    REQUIRE(rig.engine().scanOffset() == 0.0); // back to exactly 0 with no reset
+    const Tally after = checkSpawns(rig, draws, 41, 57, kPos, kJit, ScanEdge::Wrap);
+    CHECK(after.clamped > 2); // the sums that leave [0, 1] clamp, as in an unscanned engine
+    CHECK(after.wrapped == 0);
+}
+
 TEST_CASE("wrap-jitter: the rng stream is the same in Wrap-active, Ping-pong and inactive", "[scan][wrapjitter][rng]")
 {
     const SampleBuffer src(noise(kFrames, 7), noise(kFrames, 8), kSr);
@@ -1245,10 +1264,13 @@ TEST_CASE("wrap-jitter: block split near an edge is bit-identical", "[scan][wrap
     const Pcm a = renderSplit(p, 48000, {512});
     const Pcm b = renderSplit(p, 48000, {37});
     const Pcm c = renderSplit(p, 48000, {48000});
+    const Pcm d = renderSplit(p, 48000, {1}); // single-sample blocks: every spawn lands on a block start
     CHECK(bitEqual(a.l, b.l));
     CHECK(bitEqual(a.r, b.r));
     CHECK(bitEqual(a.l, c.l));
     CHECK(bitEqual(a.r, c.r));
+    CHECK(bitEqual(a.l, d.l));
+    CHECK(bitEqual(a.r, d.r));
     // The same engine without the seam crossing renders something else, so the splits did exercise it.
     EngineParams q = p;
     q.scanEdge = ScanEdge::PingPong;
