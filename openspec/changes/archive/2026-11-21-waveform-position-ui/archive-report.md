@@ -1,106 +1,121 @@
-# Archive Report: waveform-position-ui (roadmap #2)
+# Archive Report: waveform-position-ui
 
-**Date**: 2026-11-21
-**Mode**: hybrid (openspec + engram)
-**Archive status**: intentional-with-warnings (manual checks carried pending by user decision; review gate allow for PR 2, PR 1 scope-changed as expected for a stacked branch)
-**Archived to**: `openspec/changes/archive/2026-11-21-waveform-position-ui/` (folder move performed by the orchestrator; this report travels with the folder)
+**Change**: waveform-position-ui (roadmap #2)
+**Project**: grains
+**Branch**: feat/waveform-plugin-plumbing
+**Mode**: hybrid (openspec files plus Engram `sdd/waveform-position-ui/archive-report`)
+**Delivery**: single-pr with `size:exception` (about 909 changed lines outside openspec vs an 800-line budget)
+**Strictness**: Strict TDD
+**Archive status**: intentional-with-warnings
+**Archived date**: 2026-12-08 (target folder `openspec/changes/archive/2026-12-08-waveform-position-ui/`)
+**Folder move**: NOT performed by this executor. The orchestrator moves `openspec/changes/waveform-position-ui/` to the archive path.
 
 ## Summary
 
-Roadmap #2 adds a waveform display with a position marker and a read-only jitter band to the Grains plugin. Click and drag set `position` through a `ParameterAttachment` with gestures, so host automation records the move. Pure logic (peaks, geometry, display state) lives in the JUCE-free `grains_core` and is Catch2-tested. The JUCE glue (`WaveformView`, loader and processor wiring, editor layout) is thin and verified manually.
+Waveform and position UI (roadmap #2) is implemented and its automated scope verified. The loaded sample is drawn as a mixed-mono min/max waveform with a `position` marker and a read-only `positionJitter` band, and click/drag sets `position` through a `ParameterAttachment` with begin/end gestures. Peaks are computed on the loader thread and delivered as an immutable `shared_ptr` in `SampleLoader::Result`. Pure logic (`WaveformPeaks`, `WaveformGeometry`, `WaveformState`) lives in JUCE-free `grains_core` and is Catch2-tested. The audio path (`SourceExchange`, `processBlock`, engine) is untouched.
 
-## PR Split
+Phase 6 manual checks were confirmed by the user only in general terms (see Phase 6 section). The change is archived with warnings, not with a clean bill of manual verification.
 
-- **PR 1** (base: `feat/waveform-core`): docs commit `67be0ea` (openspec change artifacts) + core commit `4117411` (waveform peaks, geometry, display state, tests, specs). Measured size about 1180 lines (docs 462, core 717), above the 800 line budget.
-- **PR 2** (stacked on PR 1, branch `feat/waveform-plugin-view`): plugin commit `2a16087` (loader, processor, `WaveformView`, editor). Stacked, so its diff is against PR 1.
+## Gates Checked
 
-## Verify Verdict
-
-PASS WITH WARNINGS: 0 CRITICAL, 4 WARNING, 5 SUGGESTION. Full report: `verify-report.md` in this folder (engram `sdd/waveform-position-ui/verify-report`, observation #712).
-
-- Automated: R-WD-1 (6 scenarios plus the mono-identity requirement text) and R-WD-2 (5 scenarios) pass. Core build clean with `/W4 /WX`; `grains_tests` 246/246 Debug, 251/251 Release; alloc-failure suite 7 cases pass, including the peaks sweep; plugin Standalone and VST3 build in Debug and Release.
-- Manual (carried pending): R-WD-3 (8), R-WD-4 (8), R-PS-6 (3). Static reading supports all of them.
-- Warnings: W1 apply-progress has no TDD Cycle Evidence table; W2 PR 2 has no automated tests; W3 PR 1 size above budget; W4 the shared multi-config build-plugin directory gives a non-authoritative Debug count of 251 (the authoritative Debug count is 246).
-
-## Review Gate Status
-
-Evidence supplied by the orchestrator from the native review store (repository `.git` common directory). Not in engram topics.
-
-- **PR 2**, lineage `review-fc234975ccc3c935`, gate `post-apply`: result `allow`, allowed `true`. Reason: "authoritative transaction, current repository target, and content-bound artifacts match". Approved receipt at HEAD (commit `2a16087`).
-- **PR 1**, lineage `review-b4f61d44c180bb74` (core commit `4117411`, 4-lens review, approved, pre-commit gate allowed at commit time): post-apply validation reports `scope-changed`. This is expected, not new unreviewed code. PR 2 is stacked on PR 1, so the current HEAD tree (PR 1 + PR 2) no longer equals PR 1's reviewed scope. PR 1 was validated at its own commit time.
-
-Limits of this evidence: the archive agent did not read the native transaction, ledger, receipt, or gate-context files directly. The `sdd/waveform-position-ui/review/{transaction,ledger,receipt,gate-context}` engram topics do not exist. The archive proceeds on the orchestrator's structured status. The PR 1 `scope-changed` state is recorded here as a known, accepted stacking condition, not as a clean allow.
-
-## User Decisions (confirmed during proposal)
-
-- Live active-grain display is deferred (follow-up with a `GrainSnapshot` and an engine hook; core stays mode-agnostic).
-- Drag sets only `position`. The jitter band is read-only.
-- Mixed-mono display.
-- Full sample, no zoom or scroll.
-- Generic sliders stay below the view; fixed window size.
-- Native JUCE interim UI (WebView is roadmap #5).
-- Click jumps `position` to the click, then drag continues.
-- Peaks failure still loads and plays, with a "no waveform" state.
-- Empty view shows a "drop a sample" hint.
-- Repaint on change only, no timer.
-
-## Spec Sync
-
-Done in `openspec/specs/` (hybrid mode):
-
-- **NEW** `openspec/specs/waveform-display/spec.md`: 159 lines. Requirements R-WD-1 (peaks contract), R-WD-2 (geometry mapping), R-WD-3 (delivery and lifecycle), R-WD-4 (waveform view), with scenarios and the out-of-scope list. Converted from the delta to main-spec form (`## Requirements`, no `ADDED` header), IDs and scenarios unchanged.
-- **MODIFIED** `openspec/specs/plugin-shell/spec.md`, R-PS-6 Editor: replaced with the delta text (waveform view above the generic editor, fixed window size, exactly 9 parameters, three scenarios). Net +10 lines. Out-of-scope list: "waveform display" removed, and "custom parameter UI" changed to "custom parameter UI (beyond the waveform/position view)". No other requirement touched (R-PS-1 to R-PS-5, R-PS-7, R-PS-8 unchanged).
-
-## Task Completion
-
-`tasks.md`: phases 1 to 5 are complete (tasks 1.1 to 5.4 checked). Phase 6 manual checks 6.1, 6.2, and 6.3 remain unchecked. These are genuinely pending manual checks, not stale checkboxes. The user explicitly chose to carry them as pending, so the archive is intentional-with-warnings. No checkboxes were changed by archive. No stale-checkbox reconciliation was performed.
-
-## Carried as Pending
-
-### Manual checks (tasks 6.1 to 6.3, not yet run)
-
-The user must run these in the Standalone and in a DAW with the VST3:
-
-- **6.1 R-WD-3**: load, stale load, failed later load, missing-file restore, rate change, late-opened editor, bit-identical audio. Peaks failure is not reproducible without fault injection; it is covered only by the core alloc sweep (`test_alloc_failure`).
-- **6.2 R-WD-4**: click jump, drag clamp, automation gesture, jitter band, marker follows automation, empty hint, fixed size with no `Timer`, editor open during load.
-- **6.3 R-PS-6**: the 9 generic controls, Load button, and status label still work.
-
-Most important: in the DAW, check that one gesture pair per drag appears in the `position` automation lane. Also check that a failed later load keeps the current waveform.
-
-### Follow-ups from verify
-
-- **S4**: `mouseDown` starts a gesture for any mouse button, so right click also jumps position. A gesture is never ended if the editor is destroyed mid-drag.
-- **S2**: `WaveformState::apply` takes two bool flags. Change to an enum.
-- **S3**: `jitterBand` uses a double `finiteOr0`.
-- **S5**: add an editor null check on `parameter("position")`.
-- **S1**: `proposal.md` still says "generation-gated". The commit order is authoritative per R-WD-3. Update the proposal wording and close the design open question at archive.
-- **W1**: add a TDD Cycle Evidence table to apply-progress.
-- **W3**: combined PRs are about 1180 lines including docs (core commit alone is 718).
-
-### Upcoming changes (roadmap)
-
-- Live active-grain display (`GrainSnapshot` and engine hook).
-- Roadmap #5: WebView UI exploration.
-- Roadmap #8: playback modes.
-
-## Observation IDs (traceability, engram project `grains`)
-
-| Artifact | Engram topic | Observation ID |
+| Gate | Result | Evidence |
 |---|---|---|
-| Proposal | `sdd/waveform-position-ui/proposal` | #706 |
-| Product decisions | `decision/waveform-position-ui-product` | #707 |
-| Spec (delta) | `sdd/waveform-position-ui/spec` | #708 |
-| Design | `sdd/waveform-position-ui/design` | #709 |
-| Tasks | `sdd/waveform-position-ui/tasks` | #710 |
-| Verify report | `sdd/waveform-position-ui/verify-report` | #712 |
-| Prior blocked archive attempt | `sdd/waveform-position-ui/archive-report` | #713 (updated by this report) |
+| Task Completion | Pass | `openspec/changes/waveform-position-ui/tasks.md`: 23 tasks, all `[x]`, 0 unchecked `- [ ]`. No stale-checkbox reconciliation was performed. |
+| Verification | Pass (0 CRITICAL) | `verify-report.md` (Engram #712): PASS WITH WARNINGS |
+| Review receipt | Reported approved, not re-read | User-supplied: lineage `review-e6fcbeb5357913e4`, state approved, receipt exists. No `sdd/waveform-position-ui/review/*` topics exist in Engram, and no shell was available to run `gentle-ai review validate`. See Risks. |
 
-Files in this folder: `proposal.md`, `design.md`, `tasks.md`, `verify-report.md`, `explore.md`, `specs/waveform-display/spec.md`, `specs/plugin-shell/spec.md`.
+## Specs Synced
 
-## Archive Verification
+| Domain | Action | Details |
+|---|---|---|
+| waveform-display | Created `openspec/specs/waveform-display/spec.md` | New main spec, copied from the delta. Requirements R-WD-1 to R-WD-4 (4 requirements, 30 scenarios total across the change: 11 Automated, 19 Manual). Two cosmetic changes: title drops "(delta: new capability)", and the `## ADDED Requirements` heading becomes `## Requirements` to match the other main specs. No requirement text changed. |
+| plugin-shell | Updated `openspec/specs/plugin-shell/spec.md` | MODIFIED R-PS-6 replaced in full with the delta text: the waveform/position view sits above the generic editor, fixed window size, parameter set still exactly 9 (R-PS-3). Three scenarios (was one). Out-of-scope list: "waveform display" removed; "custom parameter UI" now reads "custom parameter UI (beyond the waveform/position view)" as the delta states. |
 
-- [x] Main specs updated: `openspec/specs/waveform-display/spec.md` (new), `openspec/specs/plugin-shell/spec.md` (R-PS-6 modified).
-- [x] Change folder moved to `openspec/changes/archive/2026-11-21-waveform-position-ui/`.
-- [x] Archive folder contents: proposal, design, tasks, specs/, verify-report, explore, and this report.
-- [x] No unchecked implementation tasks other than carried manual checks 6.1 to 6.3 (user decision, recorded above).
-- [x] No CRITICAL issues in the verify report.
+Requirement counts: no REMOVED or RENAMED sections in either delta. The `(Previously: ...)` note in the R-PS-6 delta was not copied into the main spec.
+
+## What Shipped
+
+Commits on `feat/waveform-plugin-plumbing`:
+- `4117411` feat(core): add waveform peaks, geometry and display state
+- `6cdeac2` feat(plugin): publish waveform peaks from the loader and apply them in the processor
+- `4d1e3e7` feat(plugin): add the waveform view with click and drag position editing
+
+Main files (from apply-progress and verify-report):
+- Core (new): `Source/core/include/grains/WaveformPeaks.h`, `Source/core/src/WaveformPeaks.cpp`, `Source/core/include/grains/WaveformGeometry.h` (header-only)
+- Core tests (new): `tests/test_waveform_peaks.cpp`, `tests/test_waveform_geometry.cpp`, alloc-failure sweep added to `tests/test_alloc_failure.cpp` (behind `GRAINS_ALLOC_SWEEPS`)
+- Plugin glue: `Source/plugin/SampleLoader.h/.cpp` (`Result` gains `peaks` and `cleared`), `Source/plugin/PluginProcessor.h/.cpp` (`WaveformState waveform_`, `waveform()`, commit-order apply), `Source/plugin/WaveformView.h/.cpp` (new), `Source/plugin/PluginEditor.h/.cpp` (view above generic editor, fixed size)
+- Build: `tests/CMakeLists.txt`, `Source/core/CMakeLists.txt`, `Source/plugin/CMakeLists.txt`
+
+Key decisions (design D1 to D8): fixed 2048 peak buckets folded to pixel columns with `columnPeak`; peaks computed from the built, resampled buffer after `isCurrent()` and before `stage`; `makeWaveformPeaks` is `noexcept` and returns null on allocation failure, and the publish still goes ahead; `cleared` is set only on accepted clear commits; the processor applies results in commit order before the label generation filter; no `Timer`; fixed 40 + 140 + generic editor layout.
+
+## Verification
+
+From `verify-report.md` (Engram #712), verdict PASS WITH WARNINGS on the automated scope:
+- Debug build with MSVC `/W4 /WX` clean; `ctest` Debug 246/246.
+- Release `grains_tests` + `grains_realtime_tests` + `grains_alloc_failure_tests`: 251/251, including the peaks alloc-failure sweep (compiled out under MSVC Debug, so the Release run is the real evidence).
+- `GRAINS_BUILD_PLUGIN=ON`, Release, `GrainsPlugin_Standalone` and `GrainsPlugin_VST3` built clean.
+- R-BH-1 JUCE-free check passes; `Source/core` has no JUCE include.
+- Task 4.3 diff check: `SourceExchange.h`, `GranularEngine.h/.cpp` unchanged; `PluginProcessor.cpp` has one hunk in `onLoadResult`; `processBlock` unchanged.
+- Spec compliance: 11 Automated scenarios COMPLIANT; 19 Manual scenarios pending Phase 6 at verify time.
+- CRITICAL: none.
+
+Verify warnings carried into this archive:
+1. No apply-progress TDD evidence table (see Known Gaps).
+2. The 19 Manual scenarios were unverified at verify time. Covered now only by the user's general confirmation (see Phase 6).
+3. The peaks alloc-failure sweep and the other sweeps are compiled out under MSVC Debug and run only in Release.
+
+Verify suggestions (not blocking): `WaveformState.apply` reports a change for a redelivered pointer even when content is identical (harmless repaint); no automated test for view mouse logic; the non-openspec diff of about 909 lines across 17 files is over the 800 budget (handled by `size:exception`).
+
+## Phase 6 Manual Evidence
+
+- The user reported that the Release VST3 runs exactly like the Standalone and works fine. This is a general confirmation, not a per-item record.
+- `phase6-checklist.md` (S1 to S16, D1 to D8) was left unfilled. No item-level Pass/Fail was recorded.
+- `tasks.md` shows tasks 6.1 to 6.3 checked, based on that general confirmation. The `tasks.md` Phase 6 evidence note states this explicitly.
+- Not individually evidenced: bit-identical audio (R-WD-3 scenario), missing-file restore clearing the waveform, rate-change redelivery, the DAW gesture pair in an automation lane, the fixed window size in a host, and editor-open-during-load. Peaks failure (S8) is covered only by the alloc-failure sweep. The no-Timer check (S16) was a source search.
+
+## Review Result
+
+Reported by the user (not re-read from the native review store):
+- Lineage `review-e6fcbeb5357913e4`, high tier, 4 lenses (4R set).
+- 0 critical or warning findings.
+- 3 readability suggestions, not applied:
+  1. Positional `bool` literals at the `SampleLoader.cpp` `post()` call sites. Prefer named values or an enum.
+  2. Duplicated `finiteOr0` call in `jitterBand`.
+  3. Implicit 2-channel assumption in `views[2]`. Mono is safe because only `numChannels` views are read; the implicit 2-channel indexing should be made explicit.
+- State approved; receipt reported to exist.
+
+## Known Gaps
+
+- **No apply-progress TDD evidence table.** Engram `sdd/waveform-position-ui/apply-progress` (#711) is a phase summary, not a RED/GREEN evidence table. RED-first order cannot be proven from git, because the commits bundle tests with implementation. Recorded here as the audit gap for Strict TDD.
+- **Phase 6 checklist not filled** (see Phase 6 section).
+
+## Follow-ups (not implemented)
+
+1. Live position and active-grain display: needs a lock-free audio-thread snapshot of the active grains and a repaint trigger. This revises the current no-Timer rule, which must be re-decided at that time.
+2. Position LFO, merged with position-scan: the LFO extends the archived position-scan feature with two edge modes, wrap (continue from the start) and ping-pong (reverse at the end).
+3. Automated test for the view's mouse logic (`WaveformView`). Currently covered only indirectly by `xToPosition`.
+4. Alloc-failure sweep compiled out under MSVC Debug. Either run a Release alloc sweep on Windows CI or document the Release-only gate.
+5. Apply the three review readability suggestions (positional bools, duplicated `finiteOr0`, explicit channel indexing).
+
+## Engram Observation IDs (traceability)
+
+| Artifact | Topic key | Observation ID |
+|---|---|---|
+| proposal | `sdd/waveform-position-ui/proposal` | 706 |
+| product decisions | `decision/waveform-position-ui-product` | 707 |
+| spec (summary; files are authoritative) | `sdd/waveform-position-ui/spec` | 708 |
+| design (summary; file is authoritative) | `sdd/waveform-position-ui/design` | 709 |
+| tasks (summary; `tasks.md` is authoritative and fully checked) | `sdd/waveform-position-ui/tasks` | 710 |
+| apply-progress (phase summary, no TDD table) | `sdd/waveform-position-ui/apply-progress` | 711 |
+| verify-report | `sdd/waveform-position-ui/verify-report` | 712 |
+| earlier archive attempt (superseded by this report via topic upsert) | `sdd/waveform-position-ui/archive-report` | 713 |
+| review topics (transaction, ledger, receipt, gate-context) | `sdd/waveform-position-ui/review/*` | not found in Engram |
+
+## Risks
+
+1. **Review gate not independently validated.** No shell was available, so `gentle-ai review validate` could not be run and the native receipt under `.git` was not read. The approval rests on the user's report.
+2. **Conflicting prior review state.** Engram #713 (an earlier archive attempt for this change) recorded PR 1 as `scope-changed` and PR 2 as `allow`, with a PR-split delivery. The current preflight is single-pr with `size:exception`, and the user reports lineage `review-e6fcbeb5357913e4` approved. The orchestrator should confirm no `scope-changed` or `invalidated` state applies to the current lineage before this is treated as fully closed. This is the main blocking-risk to confirm.
+3. **Phase 6 manual evidence is general, not per-item** (see Phase 6 section). The archive is intentional-with-warnings on that basis.
+4. **Folder not moved.** `openspec/changes/waveform-position-ui/` still exists until the orchestrator moves it. Archive Step 4 folder checks are pending.
+5. **Engram #713 superseded.** Its content (including the PR-split and "tasks 6.1-6.3 unchecked" statements) is out of date. This report replaces it under the same topic key.
+6. **Spec files written with the Write tool** (no shell). Content was transcribed from reads and is not byte-verified against the delta; line endings may differ from the delta files.
